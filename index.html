@@ -712,6 +712,34 @@
     box-shadow:var(--glow);font:inherit;font-size:13.5px;font-weight:700;padding:9px 16px;cursor:pointer;transition:transform .15s ease;}
   .td-print:active{transform:scale(.96);}
   .td-print svg{width:16px;height:16px;flex-shrink:0;}
+  /* ---------- Trackers ---------- */
+  .trk-summary .stage-head .chip{font-size:11.5px;}
+  .trk-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;}
+  .trk-bar .td-print{margin:0 0 0 auto;}
+  .trk-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;font-weight:600;color:var(--ink-soft);margin:0 2px 10px;}
+  .trk-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-2px;border:1px solid #D7DDE4;}
+  .trk-wrap{overflow:auto;-webkit-overflow-scrolling:touch;max-height:calc(100vh - 290px);background:#fff;border-radius:16px;box-shadow:var(--shadow);}
+  table.trk{border-collapse:separate;border-spacing:0;font-size:12px;}
+  table.trk th, table.trk td{border-right:1px solid #EEF1F5;border-bottom:1px solid #EEF1F5;}
+  table.trk thead th{position:sticky;top:0;background:#FFF9D6;z-index:2;font-weight:800;color:var(--ink);}
+  table.trk thead tr:nth-child(2) th{top:24px;}
+  .trk-g{font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;padding:5px 6px;height:24px;color:var(--ink-soft) !important;text-align:left;white-space:nowrap;}
+  .trk-h{min-width:64px;max-width:86px;padding:6px 5px;vertical-align:bottom;text-align:center;}
+  .trk-h span{display:block;font-size:11px;line-height:1.2;}
+  .trk-h small{display:block;font-size:10px;font-weight:700;color:var(--ink-soft);margin-top:3px;}
+  .trk-p{position:sticky;left:0;z-index:1;background:#fff;text-align:left;padding:6px 8px;min-width:84px;white-space:nowrap;cursor:pointer;}
+  thead .trk-p{z-index:3;background:#FFF9D6;}
+  .trk-p b{font-size:13px;}
+  .trk-p small{display:block;font-size:10.5px;font-weight:600;color:var(--ink-soft);}
+  .trk-st{font-style:normal;font-size:10px;font-weight:800;color:#fff;background:var(--grad);border-radius:5px;padding:1px 5px;margin-left:5px;vertical-align:1px;}
+  .trk-st.done{background:#00A19D;}
+  table.trk td{text-align:center;padding:6px 4px;white-space:nowrap;font-weight:700;cursor:pointer;}
+  .c-done{background:#DDF7F6;color:#00807C;}
+  .c-open{background:#FDF1DC;color:#B4781A;}
+  .c-missed{background:#FDE6E9;color:#D23C4E;}
+  .c-none{background:#EEF1F5;color:#87929C;}
+  .c-na, .c-x, .c-pre{background:#fff;color:#C5CCD4;cursor:default !important;}
+
   /* ---------- Email reminders ---------- */
   .rem-card{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:8px;background:#F9FAFC;border:1px solid var(--line);border-radius:16px;}
   .rem-card.off{opacity:.55;}
@@ -1041,6 +1069,16 @@
   </div>
   <div class="dash-scroll" id="today-body"></div>
 </div>
+<!-- Trackers -->
+<div class="plan-overlay dash-overlay" id="trk-overlay" hidden>
+  <div class="plan-bar">
+    <button id="trk-close" aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <span class="plan-title">Site <span style="color:var(--blue)">trackers</span></span>
+  </div>
+  <div class="dash-scroll" id="trk-body"></div>
+</div>
 <input type="file" id="pinfo-file" accept="application/pdf,.pdf" hidden />
 <div class="plan-overlay dash-overlay" id="pinfo-overlay" hidden>
   <div class="plan-bar">
@@ -1059,7 +1097,7 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 90 · 21 Dec";
+const BUILD = "build 91 · 21 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
@@ -3085,6 +3123,7 @@ function render(){
   app.appendChild(renderProgSection());
   app.appendChild(renderTodoSection());
   app.appendChild(renderDueSection());
+  app.appendChild(renderTrackerSection());
   app.appendChild(renderCallOffSection());
   app.appendChild(renderPlotInfoSection());
   app.appendChild(renderReminderSection());
@@ -3309,6 +3348,259 @@ async function remTest(host){
   try{ await remCall({ action: "test", to: to.trim() }); showToast("Test email sent to " + to.trim()); }
   catch(e){ showToast("Couldn't send: " + e.message); }
   btn.disabled = false; btn.textContent = "Send test email";
+}
+
+/* ============================================================
+   Trackers — one row per plot, one column per item, for call-offs,
+   Part L and fire photos. Done dates come from the live checklist or
+   the tick history (timeline), so items stay visible after a plot
+   has moved on; anything a plot passed without is flagged, and can
+   be ticked from here.
+   ============================================================ */
+let trkTab = "calloff", trkOnlyOpen = false;
+const TRK_TABS = [["calloff", "Call-offs"], ["partl", "Part L"], ["fire", "Fire"]];
+const trkShort = d => new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+function trkPlots(){
+  const set = new Set();
+  if(plotInfo && plotInfo.order) plotInfo.order.forEach(n => set.add(String(n)));
+  state.forEach(s => s.plots.forEach(p => { const n = plotNoOf(p.name); if(n && /^\d+[A-Za-z]?$/.test(n) && (!s.basic || s.name !== "General")) set.add(n); }));
+  completed.forEach(c => { const n = plotNoOf(c.name); if(n) set.add(n); });
+  Object.keys(calloffs).forEach(k => { const n = plotNoOf(k); if(n) set.add(n); });
+  return [...set].filter(n => +n < 700).sort(progPlotOrder);
+}
+/* columns for a checklist tracker: [{ key, stage, name, label, progNo, basic }] in stage order */
+function trkCols(kind){
+  const out = [], seen = new Set();
+  state.forEach(st => {
+    if(st.list) return;
+    const names = (st.preset && st.preset.length ? st.preset : []).concat(...st.plots.map(p => p.tasks.map(t => t.name)));
+    names.forEach(n => {
+      const ok = kind === "partl" ? /^part l/i.test((n || "").trim()) : isFireTask(st, n);
+      const key = st.name + "|" + (n || "").trim().toLowerCase();
+      if(!ok || seen.has(key)) return;
+      seen.add(key);
+      out.push({ key, stage: st.name, name: n.trim(), progNo: st.basic ? null : st.progNo, basic: !!st.basic,
+                 label: n.trim().replace(/^part l\s*-\s*/i, "") });
+    });
+  });
+  return out;
+}
+function trkPlotInfo(no){
+  const name = "Plot " + no;
+  const flow = state.find(s => !s.basic && s.progNo && s.plots.some(p => p.name === name));
+  const done = completed.some(c => c.name === name);
+  return { name, flow, stageNo: flow ? flow.progNo : (done ? 10 : 0), done };
+}
+/* one cell: { st: "done"|"open"|"missed"|"none"|"na", date, task, stage } */
+function trkCell(no, col, pi){
+  const name = pi.name;
+  const st = state.find(s => s.name === col.stage);
+  const plot = st && st.plots.find(p => p.name === name);
+  const task = plot && plot.tasks.find(t => (t.name || "").trim().toLowerCase() === col.name.toLowerCase());
+  if(task && task.done) return { st: "done", date: task.doneAt, task, stage: st };
+  const ev = (timeline[name] || []).filter(e => e.stage === col.stage && (e.task || "").trim().toLowerCase() === col.name.toLowerCase());
+  if(ev.length) return { st: "done", date: Math.max(...ev.map(e => e.at)) };
+  if(task) return { st: "open", task, stage: st };
+  /* the plot has left that stage: it's "missed" only if the app tracked it while it was there
+     (something else ticked in that stage); plots that passed before the app was used show "–" */
+  const left = pi.done || (col.progNo && pi.stageNo > col.progNo) || (col.basic && pi.stageNo >= 4);
+  if(!left) return { st: "na" };
+  const evs = (timeline[name] || []).filter(e => e.stage === col.stage);
+  /* house-type variants (e.g. "Detached - …" vs "Semi/Terrace - …"): only the plot's own set counts */
+  const pre = (col.name.match(/^(.+?) - /) || [])[1];
+  if(pre){
+    const mine = evs.some(e => (e.task || "").startsWith(pre + " - "));
+    const other = evs.some(e => / - /.test(e.task || "") && !(e.task || "").startsWith(pre + " - "));
+    if(other && !mine) return { st: "x" };
+  }
+  return { st: evs.length ? "missed" : "pre" };
+}
+function trkCalloffCols(){
+  const out = [];
+  CALLOFF_SETS.forEach(set => set.items.forEach(n => out.push({ key: set.trig + "|" + n, trig: set.trig, name: n, label: n, group: set.label })));
+  return out;
+}
+function trkCalloffCell(no, col, pi){
+  const name = pi.name, list = calloffs[name] || [];
+  const it = list.find(i => i.trig === col.trig && i.name === col.name);
+  if(it){
+    if(it.done) return { st: "done", date: it.doneAt, item: it };
+    const cs = calloffState(it);
+    return { st: cs === "late" ? "missed" : "open", wc: it.wc, item: it };
+  }
+  if(isGarageItem(col.name) && plotHasGarage(name) === false) return { st: "x" };
+  /* no list for that stage: either not reached yet, or passed before call-offs were tracked in the app */
+  return { st: "na" };
+}
+
+function openTrackers(tab){
+  if(tab) trkTab = tab;
+  renderTrackers();
+  document.getElementById("trk-overlay").hidden = false;
+  document.getElementById("trk-body").scrollTop = 0;
+  document.body.style.overflow = "hidden";
+}
+function closeTrackers(){ document.getElementById("trk-overlay").hidden = true; document.body.style.overflow = ""; }
+
+function trkData(){
+  const plots = trkPlots();
+  const isCO = trkTab === "calloff";
+  const cols = isCO ? trkCalloffCols() : trkCols(trkTab);
+  const rows = plots.map(no => {
+    const pi = trkPlotInfo(no);
+    const cells = cols.map(c => isCO ? trkCalloffCell(no, c, pi) : trkCell(no, c, pi));
+    return { no, pi, cells };
+  }).filter(r => r.cells.some(c => c.st === "done" || c.st === "open" || c.st === "missed" || c.st === "none"));
+  const shown = trkOnlyOpen ? rows.filter(r => r.cells.some(c => c.st === "open" || c.st === "missed" || c.st === "none")) : rows;
+  const count = s => rows.reduce((n, r) => n + r.cells.filter(c => c.st === s).length, 0);
+  return { cols, rows: shown, all: rows, done: count("done"), open: count("open"), missed: count("missed"), none: count("none"), isCO };
+}
+
+function renderTrackers(){
+  const body = document.getElementById("trk-body");
+  const d = trkData();
+  const tabs = '<div class="td-tabs">' + TRK_TABS.map(t => '<button data-tab="' + t[0] + '"' + (trkTab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join("") + '</div>';
+  let h = tabs;
+  h += '<div class="dash-kpis td-kpis">' +
+    '<div class="dash-kpi"><b style="color:#00A19D">' + d.done + '</b><span>Done</span></div>' +
+    '<div class="dash-kpi"><b style="color:#B4781A">' + d.open + '</b><span>' + (d.isCO ? 'To call off' : 'Outstanding') + '</span></div>' +
+    '<div class="dash-kpi' + (d.missed ? ' warn' : '') + '"><b>' + d.missed + '</b><span>' + (d.isCO ? 'Late' : 'Missed — plot moved on') + '</span></div>' +
+    '<div class="dash-kpi"><b>' + d.all.length + '</b><span>Plots tracked</span></div></div>';
+  h += '<div class="trk-bar"><div class="td-seg"><button data-f="0"' + (trkOnlyOpen ? '' : ' class="on"') + '>All plots</button><button data-f="1"' + (trkOnlyOpen ? ' class="on"' : '') + '>Outstanding only</button></div>' +
+       '<button class="td-print" id="trk-pdf">' + ICON.doc + ' PDF</button></div>';
+  h += '<div class="trk-legend"><span><i class="c-done"></i>done (date)</span><span><i class="c-open"></i>' + (d.isCO ? 'call off w/c' : 'outstanding') + '</span><span><i class="c-missed"></i>' +
+       (d.isCO ? 'late' : 'missed — plot moved on') + '</span><span><i class="c-na"></i>– not at stage yet · before the app</span>' +
+       '<span>Tap a cell to tick it</span></div>';
+  if(!d.rows.length) h += '<div class="dash-card"><div class="dash-empty">' + (trkOnlyOpen ? 'Nothing outstanding — every plot is up to date.' : 'No plots yet.') + '</div></div>';
+  else {
+    h += '<div class="trk-wrap"><table class="trk"><thead>';
+    if(d.isCO){
+      const groups = []; d.cols.forEach(c => { const g = groups[groups.length - 1]; if(g && g.label === c.group) g.n++; else groups.push({ label: c.group, n: 1 }); });
+      h += '<tr><th class="trk-p"></th>' + groups.map(g => '<th class="trk-g" colspan="' + g.n + '">' + dashEsc(g.label) + '</th>').join("") + '</tr>';
+    } else {
+      const groups = []; d.cols.forEach(c => { const g = groups[groups.length - 1]; if(g && g.label === c.stage) g.n++; else groups.push({ label: c.stage, n: 1 }); });
+      h += '<tr><th class="trk-p"></th>' + groups.map(g => '<th class="trk-g" colspan="' + g.n + '">' + dashEsc(g.label) + '</th>').join("") + '</tr>';
+    }
+    h += '<tr><th class="trk-p">Plot</th>' + d.cols.map((c, ci) => {
+      const doneN = d.all.filter(r => r.cells[ci].st === "done").length, tot = d.all.filter(r => !["na", "x", "pre"].includes(r.cells[ci].st)).length;
+      return '<th class="trk-h"><span>' + dashEsc(c.label) + '</span><small>' + doneN + '/' + tot + '</small></th>';
+    }).join("") + '</tr></thead><tbody>';
+    d.rows.forEach(r => {
+      const ht = houseType(r.pi.name);
+      h += '<tr><th class="trk-p" data-plot="' + dashEsc(r.pi.name) + '"><b>' + dashEsc(r.no) + '</b>' + (r.pi.done ? '<i class="trk-st done">✓</i>' : r.pi.stageNo ? '<i class="trk-st">S' + r.pi.stageNo + '</i>' : '') +
+           (ht ? '<small>' + dashEsc(ht) + '</small>' : '') + '</th>';
+      r.cells.forEach((c, ci) => {
+        const txt = c.st === "done" ? (c.date ? trkShort(c.date) : "✓") : c.st === "open" ? (c.wc ? "w/c " + fmtWc(c.wc) : "to do") :
+                    c.st === "missed" ? (c.wc ? "w/c " + fmtWc(c.wc) : "missed") : c.st === "none" ? "?" : c.st === "x" ? "n/a" : c.st === "pre" ? "·" : "–";
+        h += '<td class="c-' + c.st + '" data-r="' + dashEsc(r.no) + '" data-c="' + ci + '">' + dashEsc(txt) + '</td>';
+      });
+      h += '</tr>';
+    });
+    h += '</tbody></table></div>';
+  }
+  body.innerHTML = h;
+  body.querySelectorAll(".td-tabs button").forEach(b => b.onclick = () => { trkTab = b.dataset.tab; renderTrackers(); });
+  body.querySelectorAll(".trk-bar .td-seg button").forEach(b => b.onclick = () => { trkOnlyOpen = b.dataset.f === "1"; renderTrackers(); });
+  document.getElementById("trk-pdf").onclick = () => trkPDF(d);
+  body.querySelectorAll(".trk-p[data-plot]").forEach(el => el.onclick = () => { closeTrackers(); jumpToPlot(el.dataset.plot); });
+  body.querySelectorAll("td[data-c]").forEach(td => td.onclick = () => trkTap(td.dataset.r, +td.dataset.c, d));
+}
+
+/* tick / untick from the tracker */
+function trkTap(no, ci, d){
+  const col = d.cols[ci], pi = trkPlotInfo(no), name = pi.name;
+  const c = d.isCO ? trkCalloffCell(no, col, pi) : trkCell(no, col, pi);
+  if(c.st === "na" || c.st === "x") return;
+  if(c.st === "pre" && !confirm(col.label + " — " + name + " was passed before it was tracked in the app. Record it as done today?")) return;
+  const label = col.label + " — " + name;
+  if(d.isCO){
+    if(c.st === "done"){
+      if(!confirm("Mark " + label + " as NOT called off?")) return;
+      c.item.done = false; c.item.doneAt = null;
+    } else {
+      if(!confirm("Mark " + label + " as called off today?")) return;
+      if(c.item){ c.item.done = true; c.item.doneAt = nowMs(); }
+      else (calloffs[name] = calloffs[name] || []).push({ trig: col.trig, name: col.name, wc: weekStartStr(Date.now()), done: true, doneAt: nowMs() });
+    }
+  } else {
+    if(c.st === "done"){
+      if(!confirm("Untick " + label + "?")) return;
+      if(c.task){ c.task.done = false; c.task.doneAt = null; }
+      unlogEvent(name, col.stage, col.name);
+    } else {
+      if(c.st !== "pre" && !confirm("Tick " + label + " as done today?")) return;
+      const at = nowMs();
+      if(c.task){ c.task.done = true; c.task.doneAt = at; delete c.task.todo; }
+      logEvent(name, col.stage, col.name, at);
+    }
+  }
+  saveNow(); render(); renderTrackers();
+}
+
+/* A3 landscape PDF of the current tracker */
+function trkPDF(d){
+  const lib = window.jspdf || {};
+  if(!lib.jsPDF){ showToast("PDF library not loaded — check connection"); return; }
+  const doc = new lib.jsPDF({ unit: "pt", format: "a3", orientation: "landscape" });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 26;
+  const title = { calloff: "Material call-off tracker", partl: "Part L tracker", fire: "Fire photo tracker" }[trkTab];
+  const site = (plotInfo && plotInfo.site) || (bfP() && bfP().site && bfP().site.name) || "Site";
+  const pw = 92, cw = Math.max(34, Math.min(70, (W - 2 * M - pw) / d.cols.length)), rh = 15;
+  const fills = { done: [221, 247, 246], open: [253, 241, 220], missed: [253, 230, 233], none: [238, 241, 245], na: [255, 255, 255], x: [255, 255, 255], pre: [255, 255, 255] };
+  const ink = { done: [0, 128, 124], open: [180, 120, 26], missed: [210, 60, 78], none: [135, 146, 156], na: [190, 196, 204], x: [190, 196, 204] };
+  let y, page = 1;
+  const head = () => {
+    y = M + 16;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(30, 39, 46); doc.text(title, M, y);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(94, 106, 117);
+    doc.text(site + "  ·  " + new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
+      "  ·  " + d.done + " done, " + d.open + (d.isCO ? " to call off, " : " outstanding, ") + d.missed + (d.isCO ? " late" : " missed") + (trkOnlyOpen ? "  ·  outstanding only" : ""), M, y + 16);
+    y += 30;
+    /* column headers, rotated */
+    const hh = 92;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); doc.setTextColor(30, 39, 46);
+    d.cols.forEach((c, i) => {
+      const x = M + pw + i * cw;
+      doc.setFillColor(255, 249, 196); doc.rect(x, y, cw, hh, "F"); doc.setDrawColor(200, 200, 200); doc.rect(x, y, cw, hh);
+      const lines = doc.splitTextToSize(c.label, hh - 8).slice(0, 3);
+      lines.forEach((ln, k) => doc.text(ln, x + cw / 2 - (lines.length - 1) * 4.5 + k * 9 + 3, y + hh - 4, { angle: 90 }));
+    });
+    doc.setFillColor(255, 249, 196); doc.rect(M, y, pw, hh, "F"); doc.rect(M, y, pw, hh);
+    doc.setFontSize(9); doc.text("Plot", M + 6, y + hh - 6);
+    y += hh;
+  };
+  head();
+  d.rows.forEach(r => {
+    if(y + rh > H - M - 14){ doc.setFontSize(8); doc.setTextColor(94, 106, 117); doc.text("Page " + page, W - M, H - M + 4, { align: "right" }); doc.addPage(); page++; head(); }
+    doc.setDrawColor(210, 214, 220);
+    doc.setFillColor(255, 255, 255); doc.rect(M, y, pw, rh, "FD");
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(30, 39, 46);
+    const ht = houseType(r.pi.name);
+    doc.text(r.no + (r.pi.done ? "  ✓" : r.pi.stageNo ? "  S" + r.pi.stageNo : ""), M + 5, y + 10.5);
+    if(ht){ doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(94, 106, 117); doc.text(ht.slice(0, 14), M + pw - 4, y + 10.5, { align: "right" }); }
+    r.cells.forEach((c, i) => {
+      const x = M + pw + i * cw, f = fills[c.st] || fills.na, k = ink[c.st] || ink.na;
+      doc.setFillColor(f[0], f[1], f[2]); doc.rect(x, y, cw, rh, "FD");
+      const txt = c.st === "done" ? (c.date ? trkShort(c.date) : "done") : c.st === "open" ? (c.wc ? "wc " + fmtWc(c.wc) : "to do") :
+                  c.st === "missed" ? (c.wc ? "wc " + fmtWc(c.wc) : "missed") : c.st === "none" ? "?" : c.st === "x" ? "n/a" : "";
+      doc.setFont("helvetica", c.st === "missed" ? "bold" : "normal"); doc.setFontSize(7.5); doc.setTextColor(k[0], k[1], k[2]);
+      doc.text(txt, x + cw / 2, y + 10.5, { align: "center" });
+    });
+    y += rh;
+  });
+  doc.setFontSize(8); doc.setTextColor(94, 106, 117); doc.text("Page " + page, W - M, H - M + 4, { align: "right" });
+  const fd = new Date();
+  doc.save(title.replace(/[^A-Za-z]+/g, "-") + "-" + fd.getFullYear() + "-" + String(fd.getMonth() + 1).padStart(2, "0") + "-" + String(fd.getDate()).padStart(2, "0") + ".pdf");
+  showToast(title + " exported");
+}
+
+/* entry point in the main list */
+function renderTrackerSection(){
+  const el = document.createElement("div");
+  el.className = "stage summary trk-summary";
+  const head = summaryHead("Trackers", ICON.gantt, "Call-offs · Part L · Fire", false, () => openTrackers());
+  el.appendChild(head);
+  return el;
 }
 
 function summaryHead(titleText, iconSvg, count, open, onToggle){
@@ -4830,6 +5122,7 @@ function planBind(){
   document.getElementById("dash-close").onclick = closeDashboard;
   document.getElementById("today-btn").onclick = openToday;
   document.getElementById("today-close").onclick = closeToday;
+  document.getElementById("trk-close").onclick = closeTrackers;
   document.getElementById("pinfo-file").onchange = onPlotInfoFile;
   document.getElementById("pinfo-close").onclick = closePlotInfo;
   planEls.attach.onclick = () => planEls.file.click();
