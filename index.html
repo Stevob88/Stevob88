@@ -712,6 +712,43 @@
     box-shadow:var(--glow);font:inherit;font-size:13.5px;font-weight:700;padding:9px 16px;cursor:pointer;transition:transform .15s ease;}
   .td-print:active{transform:scale(.96);}
   .td-print svg{width:16px;height:16px;flex-shrink:0;}
+  /* ---------- Email reminders ---------- */
+  .rem-card{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:8px;background:#F9FAFC;border:1px solid var(--line);border-radius:16px;}
+  .rem-card.off{opacity:.55;}
+  .rem-main{flex:1;min-width:0;cursor:pointer;}
+  .rem-main b{display:block;font-size:15px;font-weight:800;}
+  .rem-main span{display:block;font-size:13px;color:var(--ink);margin-top:2px;line-height:1.35;}
+  .rem-main small{display:block;font-size:12px;color:var(--ink-soft);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .rem-sw{position:relative;flex-shrink:0;width:46px;height:28px;}
+  .rem-sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;z-index:1;}
+  .rem-sw i{position:absolute;inset:0;border-radius:99px;background:#CFD8E2;transition:background .2s;}
+  .rem-sw i::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.2);transition:transform .2s var(--spring);}
+  .rem-sw input:checked + i{background:var(--green);}
+  .rem-sw input:checked + i::after{transform:translateX(18px);}
+  .rem-form{background:#fff;border:1.5px solid #B5D8F5;border-radius:18px;padding:14px;margin-bottom:10px;}
+  .rem-form label{display:block;font-size:12px;font-weight:700;color:var(--ink-soft);margin-bottom:10px;}
+  .rem-form label[hidden]{display:none;}
+  .rem-form input, .rem-form select{display:block;width:100%;margin-top:4px;border:1.5px solid var(--line);border-radius:12px;background:#fff;font:inherit;font-size:16px;font-weight:600;color:var(--ink);padding:9px 11px;}
+  .rem-row{display:flex;gap:8px;}
+  .rem-row label{flex:1;min-width:0;}
+  .rem-row .rem-days{flex:0 0 70px;}
+  .rem-seg{display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border-radius:99px;padding:3px;margin-bottom:12px;}
+  .rem-seg button{border:none;background:transparent;font:inherit;font-size:13.5px;font-weight:800;color:var(--ink-soft);padding:8px 0;border-radius:99px;cursor:pointer;}
+  .rem-seg button.on{background:var(--grad);color:#fff;}
+  .rem-sum{font-size:13px;font-weight:700;color:var(--blue);background:var(--blue-soft);border-radius:12px;padding:9px 11px;margin:2px 0 12px;}
+  .rem-actions, .rem-tools{display:flex;flex-wrap:wrap;gap:8px;}
+  .rem-tools{margin-top:8px;}
+  .rem-btn{border:none;border-radius:99px;background:var(--bg);color:var(--ink);font:inherit;font-size:13px;font-weight:800;padding:9px 14px;cursor:pointer;}
+  .rem-btn.pri{background:var(--grad);color:#fff;box-shadow:var(--glow);margin-left:auto;}
+  .rem-btn.del{color:#D23C4E;}
+  .rem-btn:disabled{opacity:.6;}
+  .rem-prev{margin-top:12px;background:var(--bg);border-radius:14px;padding:10px 12px;}
+  .rem-prev-h{font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--ink-soft);margin-bottom:4px;}
+  .rem-prev-d{padding:6px 0;border-top:1px solid var(--line);}
+  .rem-prev-d:first-of-type{border-top:none;}
+  .rem-prev-d b{font-size:13px;}
+  .rem-prev-d p{margin:3px 0 0;font-size:13px;line-height:1.4;}
+  .rem-prev-d small{display:block;font-size:11.5px;color:var(--ink-soft);}
   .td-sync{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;color:var(--ink-soft);margin:0 2px 12px;}
   .td-sync span{flex:1;line-height:1.3;}
   .td-syncbtn{border:none;border-radius:99px;background:var(--blue-soft);color:var(--blue);font:inherit;font-weight:800;font-size:12.5px;padding:8px 14px;cursor:pointer;}
@@ -1022,12 +1059,13 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 89 · 13 Nov";
+const BUILD = "build 90 · 21 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
    ============================================================ */
 const ICON = {
+  bell:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0112 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a2 2 0 003.4 0"/></svg>',
   chev:  '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>',
   person:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
@@ -1124,6 +1162,7 @@ const PROGRAM_KEY = "siteProgress.programMeta.v1"; /* { uploadedAt, window, coun
 const RESTORE_FLAG = "siteProgress.restoredMissing.v1";
 const CALLOFF_KEY = "siteProgress.calloffs.v1";
 const PLOTINFO_KEY = "siteProgress.plotInfo.v1";
+const REM_KEY = "siteProgress.reminders.v1";      /* { rules: [ {id, kind, job|stage, when, days, dayType, anchor, plots, to, on} ] } */
 const MAP_KEY = "siteProgress.mapPins.v1";        /* { plan, pins: { plotNo: [x, y] } } in plan page units */
 const SETTINGS_KEY = "siteProgress.settings.v1";   /* { trades: [], managers: [], noticeHours } */
 const DEFAULT_SETTINGS = {
@@ -1140,6 +1179,7 @@ let programData = loadJSON(PROGRAM_KEY, null);
 let calloffs = loadJSON(CALLOFF_KEY, {});
 let plotInfo = loadJSON(PLOTINFO_KEY, null);
 let mapPins = loadJSON(MAP_KEY, {});
+let reminders = loadJSON(REM_KEY, { rules: [] });
 let settings = Object.assign({}, DEFAULT_SETTINGS, loadJSON(SETTINGS_KEY, {}));
 let completedOpen = false, logsOpen = false, dueOpen = false, progOpen = false, calloffOpen = false, calloffShowDone = false;
 const calloffPlotsOpen = new Set();
@@ -1517,6 +1557,7 @@ function saveNow(){
     if(plotInfo) localStorage.setItem(PLOTINFO_KEY, JSON.stringify(plotInfo)); else localStorage.removeItem(PLOTINFO_KEY);
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     localStorage.setItem(MAP_KEY, JSON.stringify(mapPins || {}));
+    localStorage.setItem(REM_KEY, JSON.stringify(reminders || { rules: [] }));
     if(programData) localStorage.setItem(PROGRAM_KEY, JSON.stringify(programData));
     else localStorage.removeItem(PROGRAM_KEY);
   }catch(e){
@@ -3046,6 +3087,7 @@ function render(){
   app.appendChild(renderDueSection());
   app.appendChild(renderCallOffSection());
   app.appendChild(renderPlotInfoSection());
+  app.appendChild(renderReminderSection());
   state.forEach(stage => app.appendChild(renderStage(stage)));
 
   const addStage = document.createElement("button");
@@ -3095,6 +3137,178 @@ function plotEvents(name){
 function plotTotal(name){
   const ev = plotEvents(name);
   return ev.length >= 2 ? ev[ev.length - 1].at - ev[0].at : 0;
+}
+
+/* ============================================================
+   Email reminders — rules saved in the shared "reminders" doc;
+   the server (send-reminders) checks them every morning against
+   the BuildFlow programme and the weekly build programme, and
+   emails one round-up per person through Resend.
+   ============================================================ */
+let remOpen = false, remEdit = null, remPreview = null;
+const REM_STAGES = { 1: "Start founds", 2: "Starts supers", 3: "Finish supers", 4: "Finish roof", 5: "Finish 1st fix", 6: "Finish plaster", 7: "Finish sec finish", 8: "Finish paint", 9: "Completed" };
+function remRules(){ if(!reminders || !Array.isArray(reminders.rules)) reminders = { rules: [] }; return reminders.rules; }
+/* job names from the BuildFlow programme, most used first */
+function remJobNames(){
+  const prog = bfP(), c = {};
+  if(prog) prog.acts.forEach(a => { const n = (a.l || a.t || "").trim(); if(n) c[n] = (c[n] || 0) + 1; });
+  return Object.keys(c).sort((a, b) => a.localeCompare(b));
+}
+function remDescribe(r){
+  const d = +r.days || 0, unit = r.dayType === "cal" ? (d === 1 ? "day" : "days") : (d === 1 ? "working day" : "working days");
+  const target = r.kind === "claim" ? "the claim date" : r.anchor === "finish" ? "it finishes" : "it starts";
+  const when = r.when === "on" ? "on the day " + target.replace("it starts", "it starts").replace(/^it /, "it ") : d + " " + unit + " " + r.when + " " + target;
+  const plots = r.plots === "all" || !Array.isArray(r.plots) ? "all plots" : r.plots.length === 1 ? "plot " + r.plots[0] : r.plots.length + " plots";
+  return { title: r.kind === "claim" ? "Claim S" + r.stage + " · " + REM_STAGES[r.stage] : (r.job || "Job"), line: "Email " + when + " · " + plots, to: (r.to || []).join(", ") };
+}
+async function remCall(body){
+  if(!syncReady || !sb) throw new Error("Sign in first");
+  if(navigator.onLine === false) throw new Error("You're offline");
+  const { data, error } = await sb.functions.invoke("send-reminders", { body });
+  if(error){ let m = error.message; try{ const j = error.context && await error.context.json(); if(j && j.error) m = j.error; }catch(_){} throw new Error(m); }
+  if(data && data.error) throw new Error(data.error);
+  return data;
+}
+
+function renderReminderSection(){
+  const el = document.createElement("div");
+  el.className = "stage summary rem-summary" + (remOpen ? " open" : "");
+  const rules = remRules(), on = rules.filter(r => r.on !== false).length;
+  el.appendChild(summaryHead("Email reminders", ICON.bell, rules.length ? on + " on" : "Set up", remOpen,
+    () => { remOpen = !remOpen; el.classList.toggle("open", remOpen); }));
+  const body = document.createElement("div");
+  body.className = "stage-body";
+
+  if(!rules.length && !remEdit) body.appendChild(emptyNote("Get an email before or after a job or stage claim — e.g. “Flooring is due to start tomorrow on Plot 132”. Reminders go out about 6:30 each morning, using the latest BuildFlow programme."));
+
+  rules.forEach(r => {
+    if(remEdit && remEdit.id === r.id) return;
+    const d = remDescribe(r);
+    const card = document.createElement("div");
+    card.className = "rem-card" + (r.on === false ? " off" : "");
+    card.innerHTML = '<div class="rem-main"><b>' + dashEsc(d.title) + '</b><span>' + dashEsc(d.line) + '</span><small>→ ' + dashEsc(d.to || "no email set") + '</small></div>' +
+      '<label class="rem-sw"><input type="checkbox"' + (r.on === false ? '' : ' checked') + '><i></i></label>';
+    card.querySelector("input").onchange = e => { r.on = e.target.checked; saveNow(); render(); };
+    card.querySelector(".rem-main").onclick = () => { remEdit = JSON.parse(JSON.stringify(r)); remPreview = null; render(); };
+    body.appendChild(card);
+  });
+
+  if(remEdit) body.appendChild(remEditor());
+  else {
+    const add = document.createElement("button");
+    add.className = "add-btn";
+    add.innerHTML = ICON.plus + " Add reminder";
+    add.onclick = () => {
+      remEdit = { id: uid(), kind: "job", job: "", stage: 5, when: "before", days: 1, dayType: "work", anchor: "start", plots: "all",
+                  to: me && me.email ? [me.email] : [], on: true, isNew: true };
+      remPreview = null; render();
+    };
+    body.appendChild(add);
+    if(rules.length){
+      const row = document.createElement("div");
+      row.className = "rem-tools";
+      row.innerHTML = '<button class="rem-btn" data-a="up">See next 14 days</button><button class="rem-btn" data-a="test">Send test email</button>';
+      row.querySelector('[data-a="up"]').onclick = () => remUpcoming(null, row);
+      row.querySelector('[data-a="test"]').onclick = () => remTest(row);
+      body.appendChild(row);
+      if(remPreview && !remPreview.forEdit) body.appendChild(remPreviewBox());
+    }
+  }
+  el.appendChild(body);
+  return el;
+}
+
+function remEditor(){
+  const r = remEdit, jobs = remJobNames();
+  const f = document.createElement("div");
+  f.className = "rem-form";
+  const opt = (v, t, cur) => '<option value="' + dashEsc(v) + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + dashEsc(t) + '</option>';
+  f.innerHTML =
+    '<div class="rem-seg"><button data-k="job"' + (r.kind === "job" ? ' class="on"' : '') + '>A job</button><button data-k="claim"' + (r.kind === "claim" ? ' class="on"' : '') + '>A stage claim</button></div>' +
+    (r.kind === "job"
+      ? '<label>Job<input list="rem-jobs" id="rem-job" placeholder="e.g. Flooring" value="' + dashEsc(r.job || "") + '"><datalist id="rem-jobs">' + jobs.map(j => '<option value="' + dashEsc(j) + '">').join("") + '</datalist></label>'
+      : '<label>Stage<select id="rem-stage">' + [1,2,3,4,5,6,7,8,9].map(n => opt(n, "S" + n + " · " + REM_STAGES[n], r.stage)).join("") + '</select></label>') +
+    '<div class="rem-row"><label>Remind me<select id="rem-when">' + opt("before", "Before", r.when) + opt("on", "On the day", r.when) + opt("after", "After", r.when) + '</select></label>' +
+    '<label class="rem-days"' + (r.when === "on" ? ' hidden' : '') + '>Days<input type="number" id="rem-n" min="1" max="30" inputmode="numeric" value="' + (r.days || 1) + '"></label>' +
+    '<label' + (r.when === "on" ? ' hidden' : '') + '>Count<select id="rem-dt">' + opt("work", "Working days", r.dayType) + opt("cal", "Calendar days", r.dayType) + '</select></label></div>' +
+    (r.kind === "job" ? '<label>The job\'s<select id="rem-anchor">' + opt("start", "Start", r.anchor) + opt("finish", "Finish", r.anchor) + '</select></label>' : '') +
+    '<label>Plots<input id="rem-plots" placeholder="All plots — or e.g. 132, 133, 140-145" value="' + dashEsc(r.plots === "all" || !Array.isArray(r.plots) ? "" : r.plots.join(", ")) + '"></label>' +
+    '<label>Email to<input id="rem-to" type="email" multiple inputmode="email" placeholder="you@example.com, colleague@example.com" value="' + dashEsc((r.to || []).join(", ")) + '"></label>' +
+    '<div class="rem-sum" id="rem-sum"></div>' +
+    '<div class="rem-actions"><button class="rem-btn" data-a="prev">Preview</button>' + (r.isNew ? '' : '<button class="rem-btn del" data-a="del">Delete</button>') +
+    '<button class="rem-btn" data-a="cancel">Cancel</button><button class="rem-btn pri" data-a="save">Save</button></div>';
+  /* read the form back into remEdit */
+  const read = () => {
+    if(r.kind === "job") r.job = f.querySelector("#rem-job").value.trim(); else r.stage = +f.querySelector("#rem-stage").value;
+    r.when = f.querySelector("#rem-when").value;
+    r.days = Math.max(1, Math.min(30, parseInt(f.querySelector("#rem-n").value, 10) || 1));
+    r.dayType = f.querySelector("#rem-dt").value;
+    if(r.kind === "job") r.anchor = f.querySelector("#rem-anchor").value;
+    const pt = f.querySelector("#rem-plots").value.trim();
+    if(!pt) r.plots = "all";
+    else {
+      const out = [];
+      pt.split(/[\s,]+/).forEach(t => { const m = t.match(/^(\d+)\s*-\s*(\d+)$/); if(m){ for(let i = +m[1]; i <= +m[2] && out.length < 400; i++) out.push(String(i)); } else if(/^\d+[A-Za-z]?$/.test(t)) out.push(t); });
+      r.plots = out.length ? out : "all";
+    }
+    r.to = f.querySelector("#rem-to").value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+    const d = remDescribe(r);
+    f.querySelector("#rem-sum").textContent = (r.kind === "job" && !r.job ? "Pick a job" : d.line);
+    f.querySelector(".rem-days").hidden = r.when === "on";
+    f.querySelector("#rem-dt").parentNode.hidden = r.when === "on";
+  };
+  f.querySelectorAll(".rem-seg button").forEach(b => b.onclick = () => { read(); r.kind = b.dataset.k; remPreview = null; render(); });
+  f.querySelectorAll("input,select").forEach(i => { i.oninput = read; i.onchange = read; });
+  f.querySelector('[data-a="cancel"]').onclick = () => { remEdit = null; remPreview = null; render(); };
+  f.querySelector('[data-a="prev"]').onclick = () => { read(); remUpcoming(r, f); };
+  const del = f.querySelector('[data-a="del"]');
+  if(del) del.onclick = () => {
+    if(!confirm("Delete this reminder?")) return;
+    reminders.rules = remRules().filter(x => x.id !== r.id); remEdit = null; remPreview = null; saveNow(); render();
+  };
+  f.querySelector('[data-a="save"]').onclick = () => {
+    read();
+    if(r.kind === "job" && !r.job){ showToast("Pick a job"); return; }
+    if(!r.to.length || r.to.some(e => !/^\S+@\S+\.\S+$/.test(e))){ showToast("Check the email address"); return; }
+    const clean = Object.assign({}, r); delete clean.isNew;
+    const rules = remRules(), i = rules.findIndex(x => x.id === r.id);
+    if(i >= 0) rules[i] = clean; else rules.push(clean);
+    remEdit = null; remPreview = null; saveNow(); render();
+    showToast("Reminder saved");
+  };
+  setTimeout(read, 0);
+  if(remPreview && remPreview.forEdit) f.appendChild(remPreviewBox());
+  return f;
+}
+
+/* what the server would email over the next 14 days (for one rule being edited, or all saved ones) */
+async function remUpcoming(rule, host){
+  const btn = host.querySelector('[data-a="prev"], [data-a="up"]');
+  if(btn){ btn.disabled = true; btn.textContent = "Checking…"; }
+  try{
+    const data = await remCall({ action: "preview", range: 14, rules: rule ? [Object.assign({}, rule, { on: true })] : remRules() });
+    remPreview = { forEdit: !!rule, days: data.days || [] };
+  }catch(e){ showToast("Couldn't preview: " + e.message); }
+  render();
+}
+function remPreviewBox(){
+  const box = document.createElement("div");
+  box.className = "rem-prev";
+  const days = (remPreview.days || []).filter(d => d.lines.length);
+  box.innerHTML = '<div class="rem-prev-h">Next 14 days</div>' + (days.length ? days.map(d =>
+    '<div class="rem-prev-d"><b>' + dashEsc(progDayLabel(d.date, { weekday: "short", day: "numeric", month: "short" })) + '</b>' +
+    d.lines.map(l => '<p>' + dashEsc(l.text) + '<small>→ ' + dashEsc(l.to.join(", ")) + '</small></p>').join("") + '</div>').join("")
+    : '<div class="dash-empty">Nothing would be sent in the next 14 days on the current programme.</div>');
+  return box;
+}
+async function remTest(host){
+  const to = prompt("Send a test email to:", (me && me.email) || "");
+  if(!to) return;
+  const btn = host.querySelector('[data-a="test"]');
+  btn.disabled = true; btn.textContent = "Sending…";
+  try{ await remCall({ action: "test", to: to.trim() }); showToast("Test email sent to " + to.trim()); }
+  catch(e){ showToast("Couldn't send: " + e.message); }
+  btn.disabled = false; btn.textContent = "Send test email";
 }
 
 function summaryHead(titleText, iconSvg, count, open, onToggle){
@@ -6397,7 +6611,7 @@ window.addEventListener("pagehide", saveNow);
    ============================================================ */
 function backupData(){
   return { kind: "site-progress-backup", version: 2, at: Date.now(),
-           state: state, timeline: timeline, completed: completed, programData: programData, calloffs: calloffs, plotInfo: plotInfo, settings: settings, mapPins: mapPins };
+           state: state, timeline: timeline, completed: completed, programData: programData, calloffs: calloffs, plotInfo: plotInfo, settings: settings, mapPins: mapPins, reminders: reminders };
 }
 function exportBackup(){
   saveNow();
@@ -6435,6 +6649,7 @@ function applyBackup(d){
   calloffs = d.calloffs || {};
   if(d.plotInfo) plotInfo = d.plotInfo;
   if(d.mapPins) mapPins = d.mapPins;
+  if(d.reminders) reminders = d.reminders;
   if(d.settings) settings = Object.assign({}, DEFAULT_SETTINGS, d.settings);
   saveNow(); render();
   if(syncReady) syncForceUpload().then(() => showToast("Backup restored and shared with the team"));
@@ -6509,7 +6724,7 @@ checkForUpdate();
    ============================================================ */
 const SB_URL = "https://exgtwsorllyzhohefowu.supabase.co";
 const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV4Z3R3c29ybGx5emhvaGVmb3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIyODY0NjcsImV4cCI6MjEwNzg2MjQ2N30.ocVjQxWe4a9OUOhHecBHZbBKzRkhRdp5PZp-0prynnM";
-const SYNC_KEYS = ["state", "timeline", "completed", "calloffs", "programData", "plotInfo", "settings", "mapPins"];
+const SYNC_KEYS = ["state", "timeline", "completed", "calloffs", "programData", "plotInfo", "settings", "mapPins", "reminders"];
 const SYNC_META_KEY = "siteProgress.sync.v1";      /* { base: { key: { version, value } } } */
 
 var sb = null, me = null, syncReady = false, syncBusy = false, syncTimer = null, syncChannel = null;   /* var: saveNow may run before this line */
@@ -6540,6 +6755,7 @@ function getLocal(key){
   if(key === "plotInfo") return plotInfo || {};
   if(key === "settings") return settings;
   if(key === "mapPins") return mapPins || {};
+  if(key === "reminders") return reminders || { rules: [] };
 }
 function setLocal(key, value){
   if(key === "state"){
@@ -6555,6 +6771,7 @@ function setLocal(key, value){
   else if(key === "settings") settings = Object.assign({}, DEFAULT_SETTINGS, clone(value) || {});
   else if(key === "plotInfo"){ plotInfo = (value && value.headers) ? clone(value) : null; piLegendCache = null; }
   else if(key === "mapPins") mapPins = clone(value) || {};
+  else if(key === "reminders") reminders = (value && Array.isArray(value.rules)) ? clone(value) : { rules: [] };
 }
 /* Merge one document. For the site state, a plot moved on one device while being edited on another
    can end up in two flow stages; only copies the merge itself created are dropped (furthest stage kept). */
