@@ -1097,7 +1097,7 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 92 · 21 Dec";
+const BUILD = "build 93 · 21 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
@@ -3458,7 +3458,13 @@ function openTrackers(tab){
 function closeTrackers(){ document.getElementById("trk-overlay").hidden = true; document.body.style.overflow = ""; }
 
 function trkData(){
-  const plots = trkPlots();
+  /* only plots in build: in a programme stage, started (Foundations has its 1), not completed */
+  const plots = trkPlots().filter(no => {
+    const pi = trkPlotInfo(no);
+    if(pi.done || !pi.flow) return false;
+    const p = pi.flow.plots.find(x => x.name === pi.name);
+    return !!p && plotStarted(p, pi.flow);
+  });
   const isCO = trkTab === "calloff";
   const cols = isCO ? trkCalloffCols() : trkCols(trkTab);
   const rows = plots.map(no => {
@@ -3480,7 +3486,7 @@ function renderTrackers(){
     '<div class="dash-kpi"><b style="color:#00A19D">' + d.done + '</b><span>Done</span></div>' +
     '<div class="dash-kpi"><b style="color:#B4781A">' + d.open + '</b><span>' + (d.isCO ? 'To call off' : 'Outstanding') + '</span></div>' +
     '<div class="dash-kpi' + (d.missed ? ' warn' : '') + '"><b>' + d.missed + '</b><span>' + (d.isCO ? 'Late' : 'Missed — plot moved on') + '</span></div>' +
-    '<div class="dash-kpi"><b>' + d.all.length + '</b><span>Plots tracked</span></div></div>';
+    '<div class="dash-kpi"><b>' + d.all.length + '</b><span>Plots in build</span></div></div>';
   h += '<div class="trk-bar"><div class="td-seg"><button data-f="0"' + (trkOnlyOpen ? '' : ' class="on"') + '>All plots</button><button data-f="1"' + (trkOnlyOpen ? ' class="on"' : '') + '>Outstanding only</button></div>' +
        '<button class="td-print" id="trk-pdf">' + ICON.doc + ' PDF</button></div>';
   h += '<div class="trk-legend"><span><i class="c-done"></i>done (date · DONE = filled in for past stages)</span><span><i class="c-open"></i>' + (d.isCO ? 'call off w/c' : 'outstanding') + '</span><span><i class="c-missed"></i>' +
