@@ -750,6 +750,8 @@
   /* ---------- Email reminders ---------- */
   .rem-card{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:8px;background:#F9FAFC;border:1px solid var(--line);border-radius:16px;}
   .rem-card.off{opacity:.55;}
+  .rep-box{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);}
+  .rep-h{font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--ink-soft);margin:0 2px 8px;}
   .rem-main{flex:1;min-width:0;cursor:pointer;}
   .rem-main b{display:block;font-size:15px;font-weight:800;}
   .rem-main span{display:block;font-size:13px;color:var(--ink);margin-top:2px;line-height:1.35;}
@@ -1104,7 +1106,7 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 95 · 21 Dec";
+const BUILD = "build 96 · 21 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
@@ -3228,7 +3230,7 @@ function renderReminderSection(){
   const body = document.createElement("div");
   body.className = "stage-body";
 
-  if(!rules.length && !remEdit) body.appendChild(emptyNote("Get an email before or after a job or stage claim — e.g. “Flooring is due to start tomorrow on Plot 132”. Reminders go out about 6:30 each morning, using the latest BuildFlow programme."));
+  if(!rules.length && !remEdit) body.appendChild(emptyNote("Get an email before or after a job or stage claim — e.g. “Flooring is due to start tomorrow on Plot 132”. Reminders go out about 5:45 each morning, using the latest BuildFlow programme."));
 
   rules.forEach(r => {
     if(remEdit && remEdit.id === r.id) return;
@@ -3263,6 +3265,7 @@ function renderReminderSection(){
       if(remPreview && !remPreview.forEdit) body.appendChild(remPreviewBox());
     }
   }
+  body.appendChild(renderReportCards());
   el.appendChild(body);
   return el;
 }
@@ -3348,6 +3351,69 @@ function remPreviewBox(){
     '<div class="rem-prev-d"><b>' + dashEsc(progDayLabel(d.date, { weekday: "short", day: "numeric", month: "short" })) + '</b>' +
     d.lines.map(l => '<p>' + dashEsc(l.text) + '<small>→ ' + dashEsc(l.to.join(", ")) + '</small></p>').join("") + '</div>').join("")
     : '<div class="dash-empty">Nothing would be sent in the next 14 days on the current programme.</div>');
+  return box;
+}
+/* ---- weekly tracker emails (sent by the server each morning, Excel attached, plots in build) ---- */
+const REP_DEFS = [
+  { id: "calloff",   title: "Call-off tracker",       what: "Call-offs", day: 5 },
+  { id: "partlfire", title: "Part L & fire trackers", what: "Part L + Fire", day: 1 }
+];
+const REP_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+let repEdit = null;
+function repCfg(id){
+  if(!reminders.reports) reminders.reports = {};
+  const def = REP_DEFS.find(x => x.id === id);
+  return reminders.reports[id] || { on: false, day: def.day, to: me && me.email ? [me.email] : [] };
+}
+function renderReportCards(){
+  const box = document.createElement("div");
+  box.className = "rep-box";
+  box.innerHTML = '<div class="rep-h">Weekly tracker emails</div>';
+  REP_DEFS.forEach(def => {
+    const c = repCfg(def.id), to = (c.to || []).join(", ");
+    if(repEdit && repEdit.id === def.id){
+      const f = document.createElement("div");
+      f.className = "rem-form";
+      f.innerHTML = '<div class="rem-sum">' + dashEsc(def.title) + ' — plots in build, Excel attached</div>' +
+        '<label>Send every<select data-k="day">' + REP_DAYS.map((d, i) => '<option value="' + i + '"' + (i === repEdit.day ? ' selected' : '') + '>' + d + '</option>').join("") + '</select></label>' +
+        '<label>Email to (comma between addresses)<input data-k="to" type="email" multiple autocomplete="email" value="' + dashEsc(repEdit.to.join(", ")) + '"></label>' +
+        '<div class="rem-actions"><button class="rem-btn" data-a="cancel">Cancel</button><button class="rem-btn" data-a="now">Send now</button><button class="rem-btn pri" data-a="save">Save</button></div>';
+      const read = () => { repEdit.day = +f.querySelector('[data-k="day"]').value;
+        repEdit.to = f.querySelector('[data-k="to"]').value.split(/[,;\s]+/).map(x => x.trim()).filter(x => /^\S+@\S+\.\S+$/.test(x)); };
+      f.querySelector('[data-a="cancel"]').onclick = () => { repEdit = null; render(); };
+      f.querySelector('[data-a="save"]').onclick = () => {
+        read();
+        if(!repEdit.to.length){ showToast("Add an email address"); return; }
+        reminders.reports = reminders.reports || {};
+        reminders.reports[def.id] = { on: true, day: repEdit.day, to: repEdit.to };
+        repEdit = null; saveNow(); render(); showToast(def.title + " — every " + REP_DAYS[reminders.reports[def.id].day]);
+      };
+      f.querySelector('[data-a="now"]').onclick = async e => {
+        read();
+        if(!repEdit.to.length){ showToast("Add an email address"); return; }
+        const b = e.target; b.disabled = true; b.textContent = "Sending…";
+        try{ await remCall({ action: "report", which: def.id, to: repEdit.to }); showToast(def.title + " sent to " + repEdit.to.join(", ")); }
+        catch(err){ showToast("Couldn't send: " + err.message); }
+        b.disabled = false; b.textContent = "Send now";
+      };
+      box.appendChild(f);
+      return;
+    }
+    const card = document.createElement("div");
+    card.className = "rem-card" + (c.on === false ? " off" : "");
+    card.innerHTML = '<div class="rem-main"><b>' + dashEsc(def.title) + '</b><span>Every ' + REP_DAYS[c.day] + ' morning · ' + dashEsc(def.what) + ' · Excel attached · plots in build</span>' +
+      '<small>→ ' + dashEsc(to || "no email set") + '</small></div>' +
+      '<label class="rem-sw"><input type="checkbox"' + (c.on === false ? '' : ' checked') + '><i></i></label>';
+    card.querySelector("input").onchange = e => {
+      const cur = repCfg(def.id);
+      if(e.target.checked && !(cur.to || []).length){ e.target.checked = false; repEdit = { id: def.id, day: cur.day, to: [] }; render(); return; }
+      reminders.reports = reminders.reports || {};
+      reminders.reports[def.id] = Object.assign({}, cur, { on: e.target.checked });
+      saveNow(); render();
+    };
+    card.querySelector(".rem-main").onclick = () => { repEdit = { id: def.id, day: c.day, to: (c.to || []).slice() }; render(); };
+    box.appendChild(card);
+  });
   return box;
 }
 async function remTest(host){
