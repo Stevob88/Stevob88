@@ -1097,7 +1097,7 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 91 · 21 Dec";
+const BUILD = "build 92 · 21 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
@@ -1200,7 +1200,8 @@ const PROGRAM_KEY = "siteProgress.programMeta.v1"; /* { uploadedAt, window, coun
 const RESTORE_FLAG = "siteProgress.restoredMissing.v1";
 const CALLOFF_KEY = "siteProgress.calloffs.v1";
 const PLOTINFO_KEY = "siteProgress.plotInfo.v1";
-const REM_KEY = "siteProgress.reminders.v1";      /* { rules: [ {id, kind, job|stage, when, days, dayType, anchor, plots, to, on} ] } */
+const REM_KEY = "siteProgress.reminders.v1";
+const TRKDONE_KEY = "siteProgress.trkdone.v1";  /* one-off fill-in of past tracker items: { at, marks: { "L|Plot 7|stage|task": 1, "C|Plot 7|trig|item": 1 } } */      /* { rules: [ {id, kind, job|stage, when, days, dayType, anchor, plots, to, on} ] } */
 const MAP_KEY = "siteProgress.mapPins.v1";        /* { plan, pins: { plotNo: [x, y] } } in plan page units */
 const SETTINGS_KEY = "siteProgress.settings.v1";   /* { trades: [], managers: [], noticeHours } */
 const DEFAULT_SETTINGS = {
@@ -1218,6 +1219,7 @@ let calloffs = loadJSON(CALLOFF_KEY, {});
 let plotInfo = loadJSON(PLOTINFO_KEY, null);
 let mapPins = loadJSON(MAP_KEY, {});
 let reminders = loadJSON(REM_KEY, { rules: [] });
+let trkdone = loadJSON(TRKDONE_KEY, { marks: {} });
 let settings = Object.assign({}, DEFAULT_SETTINGS, loadJSON(SETTINGS_KEY, {}));
 let completedOpen = false, logsOpen = false, dueOpen = false, progOpen = false, calloffOpen = false, calloffShowDone = false;
 const calloffPlotsOpen = new Set();
@@ -1596,6 +1598,7 @@ function saveNow(){
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     localStorage.setItem(MAP_KEY, JSON.stringify(mapPins || {}));
     localStorage.setItem(REM_KEY, JSON.stringify(reminders || { rules: [] }));
+    localStorage.setItem(TRKDONE_KEY, JSON.stringify(trkdone || { marks: {} }));
     if(programData) localStorage.setItem(PROGRAM_KEY, JSON.stringify(programData));
     else localStorage.removeItem(PROGRAM_KEY);
   }catch(e){
@@ -3400,6 +3403,7 @@ function trkCell(no, col, pi){
   if(task && task.done) return { st: "done", date: task.doneAt, task, stage: st };
   const ev = (timeline[name] || []).filter(e => e.stage === col.stage && (e.task || "").trim().toLowerCase() === col.name.toLowerCase());
   if(ev.length) return { st: "done", date: Math.max(...ev.map(e => e.at)) };
+  if(trkMarked(trkKeyL(name, col))) return { st: "done", bf: true };
   if(task) return { st: "open", task, stage: st };
   /* the plot has left that stage: it's "missed" only if the app tracked it while it was there
      (something else ticked in that stage); plots that passed before the app was used show "–" */
@@ -3409,12 +3413,21 @@ function trkCell(no, col, pi){
   /* house-type variants (e.g. "Detached - …" vs "Semi/Terrace - …"): only the plot's own set counts */
   const pre = (col.name.match(/^(.+?) - /) || [])[1];
   if(pre){
+    const ft = trkFlatType(name);
+    const own = /^detached/i.test(ft) ? "Detached" : /semi|terrace/i.test(ft) ? "Semi/Terrace" : null;
+    if(own && /^(Detached|Semi\/Terrace)$/.test(pre) && own !== pre) return { st: "x" };
     const mine = evs.some(e => (e.task || "").startsWith(pre + " - "));
     const other = evs.some(e => / - /.test(e.task || "") && !(e.task || "").startsWith(pre + " - "));
     if(other && !mine) return { st: "x" };
   }
   return { st: evs.length ? "missed" : "pre" };
 }
+/* "FLAT / HOUSE TYPE" from the plot schedule (Detached, Semi Detached, End Terrace, Apartment …) */
+function trkFlatType(name){ const r = piRow(name), c = piCol(/^flat \/ house type$/i); return r && c >= 0 ? String(r[c] || "") : ""; }
+/* items filled in as DONE once for past stages (no date known) */
+const trkKeyL = (name, col) => "L|" + name + "|" + col.stage + "|" + col.name.toLowerCase();
+const trkKeyC = (name, col) => "C|" + name + "|" + col.trig + "|" + col.name;
+const trkMarked = k => !!(trkdone && trkdone.marks && trkdone.marks[k]);
 function trkCalloffCols(){
   const out = [];
   CALLOFF_SETS.forEach(set => set.items.forEach(n => out.push({ key: set.trig + "|" + n, trig: set.trig, name: n, label: n, group: set.label })));
@@ -3423,6 +3436,8 @@ function trkCalloffCols(){
 function trkCalloffCell(no, col, pi){
   const name = pi.name, list = calloffs[name] || [];
   const it = list.find(i => i.trig === col.trig && i.name === col.name);
+  if(it && it.done) return { st: "done", date: it.doneAt, item: it };
+  if(trkMarked(trkKeyC(name, col))) return { st: "done", bf: true, item: it };
   if(it){
     if(it.done) return { st: "done", date: it.doneAt, item: it };
     const cs = calloffState(it);
@@ -3468,7 +3483,7 @@ function renderTrackers(){
     '<div class="dash-kpi"><b>' + d.all.length + '</b><span>Plots tracked</span></div></div>';
   h += '<div class="trk-bar"><div class="td-seg"><button data-f="0"' + (trkOnlyOpen ? '' : ' class="on"') + '>All plots</button><button data-f="1"' + (trkOnlyOpen ? ' class="on"' : '') + '>Outstanding only</button></div>' +
        '<button class="td-print" id="trk-pdf">' + ICON.doc + ' PDF</button></div>';
-  h += '<div class="trk-legend"><span><i class="c-done"></i>done (date)</span><span><i class="c-open"></i>' + (d.isCO ? 'call off w/c' : 'outstanding') + '</span><span><i class="c-missed"></i>' +
+  h += '<div class="trk-legend"><span><i class="c-done"></i>done (date · DONE = filled in for past stages)</span><span><i class="c-open"></i>' + (d.isCO ? 'call off w/c' : 'outstanding') + '</span><span><i class="c-missed"></i>' +
        (d.isCO ? 'late' : 'missed — plot moved on') + '</span><span><i class="c-na"></i>– not at stage yet · before the app</span>' +
        '<span>Tap a cell to tick it</span></div>';
   if(!d.rows.length) h += '<div class="dash-card"><div class="dash-empty">' + (trkOnlyOpen ? 'Nothing outstanding — every plot is up to date.' : 'No plots yet.') + '</div></div>';
@@ -3490,7 +3505,7 @@ function renderTrackers(){
       h += '<tr><th class="trk-p" data-plot="' + dashEsc(r.pi.name) + '"><b>' + dashEsc(r.no) + '</b>' + (r.pi.done ? '<i class="trk-st done">✓</i>' : r.pi.stageNo ? '<i class="trk-st">S' + r.pi.stageNo + '</i>' : '') +
            (ht ? '<small>' + dashEsc(ht) + '</small>' : '') + '</th>';
       r.cells.forEach((c, ci) => {
-        const txt = c.st === "done" ? (c.date ? trkShort(c.date) : "✓") : c.st === "open" ? (c.wc ? "w/c " + fmtWc(c.wc) : "to do") :
+        const txt = c.st === "done" ? (c.bf ? "DONE" : c.date ? trkShort(c.date) : "✓") : c.st === "open" ? (c.wc ? "w/c " + fmtWc(c.wc) : "to do") :
                     c.st === "missed" ? (c.wc ? "w/c " + fmtWc(c.wc) : "missed") : c.st === "none" ? "?" : c.st === "x" ? "n/a" : c.st === "pre" ? "·" : "–";
         h += '<td class="c-' + c.st + '" data-r="' + dashEsc(r.no) + '" data-c="' + ci + '">' + dashEsc(txt) + '</td>';
       });
@@ -3514,7 +3529,10 @@ function trkTap(no, ci, d){
   if(c.st === "pre" && !confirm(col.label + " — " + name + " was passed before it was tracked in the app. Record it as done today?")) return;
   const label = col.label + " — " + name;
   if(d.isCO){
-    if(c.st === "done"){
+    if(c.st === "done" && c.bf){
+      if(!confirm("Mark " + label + " as NOT called off?")) return;
+      delete trkdone.marks[trkKeyC(name, col)];
+    } else if(c.st === "done"){
       if(!confirm("Mark " + label + " as NOT called off?")) return;
       c.item.done = false; c.item.doneAt = null;
     } else {
@@ -3523,7 +3541,10 @@ function trkTap(no, ci, d){
       else (calloffs[name] = calloffs[name] || []).push({ trig: col.trig, name: col.name, wc: weekStartStr(Date.now()), done: true, doneAt: nowMs() });
     }
   } else {
-    if(c.st === "done"){
+    if(c.st === "done" && c.bf){
+      if(!confirm("Untick " + label + "?")) return;
+      delete trkdone.marks[trkKeyL(name, col)];
+    } else if(c.st === "done"){
       if(!confirm("Untick " + label + "?")) return;
       if(c.task){ c.task.done = false; c.task.doneAt = null; }
       unlogEvent(name, col.stage, col.name);
@@ -3581,7 +3602,7 @@ function trkPDF(d){
     r.cells.forEach((c, i) => {
       const x = M + pw + i * cw, f = fills[c.st] || fills.na, k = ink[c.st] || ink.na;
       doc.setFillColor(f[0], f[1], f[2]); doc.rect(x, y, cw, rh, "FD");
-      const txt = c.st === "done" ? (c.date ? trkShort(c.date) : "done") : c.st === "open" ? (c.wc ? "wc " + fmtWc(c.wc) : "to do") :
+      const txt = c.st === "done" ? (c.bf ? "DONE" : c.date ? trkShort(c.date) : "done") : c.st === "open" ? (c.wc ? "wc " + fmtWc(c.wc) : "to do") :
                   c.st === "missed" ? (c.wc ? "wc " + fmtWc(c.wc) : "missed") : c.st === "none" ? "?" : c.st === "x" ? "n/a" : "";
       doc.setFont("helvetica", c.st === "missed" ? "bold" : "normal"); doc.setFontSize(7.5); doc.setTextColor(k[0], k[1], k[2]);
       doc.text(txt, x + cw / 2, y + 10.5, { align: "center" });
@@ -6904,7 +6925,7 @@ window.addEventListener("pagehide", saveNow);
    ============================================================ */
 function backupData(){
   return { kind: "site-progress-backup", version: 2, at: Date.now(),
-           state: state, timeline: timeline, completed: completed, programData: programData, calloffs: calloffs, plotInfo: plotInfo, settings: settings, mapPins: mapPins, reminders: reminders };
+           state: state, timeline: timeline, completed: completed, programData: programData, calloffs: calloffs, plotInfo: plotInfo, settings: settings, mapPins: mapPins, reminders: reminders, trkdone: trkdone };
 }
 function exportBackup(){
   saveNow();
@@ -6943,6 +6964,7 @@ function applyBackup(d){
   if(d.plotInfo) plotInfo = d.plotInfo;
   if(d.mapPins) mapPins = d.mapPins;
   if(d.reminders) reminders = d.reminders;
+  if(d.trkdone) trkdone = d.trkdone;
   if(d.settings) settings = Object.assign({}, DEFAULT_SETTINGS, d.settings);
   saveNow(); render();
   if(syncReady) syncForceUpload().then(() => showToast("Backup restored and shared with the team"));
@@ -7017,7 +7039,7 @@ checkForUpdate();
    ============================================================ */
 const SB_URL = "https://exgtwsorllyzhohefowu.supabase.co";
 const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV4Z3R3c29ybGx5emhvaGVmb3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIyODY0NjcsImV4cCI6MjEwNzg2MjQ2N30.ocVjQxWe4a9OUOhHecBHZbBKzRkhRdp5PZp-0prynnM";
-const SYNC_KEYS = ["state", "timeline", "completed", "calloffs", "programData", "plotInfo", "settings", "mapPins", "reminders"];
+const SYNC_KEYS = ["state", "timeline", "completed", "calloffs", "programData", "plotInfo", "settings", "mapPins", "reminders", "trkdone"];
 const SYNC_META_KEY = "siteProgress.sync.v1";      /* { base: { key: { version, value } } } */
 
 var sb = null, me = null, syncReady = false, syncBusy = false, syncTimer = null, syncChannel = null;   /* var: saveNow may run before this line */
@@ -7049,6 +7071,7 @@ function getLocal(key){
   if(key === "settings") return settings;
   if(key === "mapPins") return mapPins || {};
   if(key === "reminders") return reminders || { rules: [] };
+  if(key === "trkdone") return trkdone || { marks: {} };
 }
 function setLocal(key, value){
   if(key === "state"){
@@ -7065,6 +7088,7 @@ function setLocal(key, value){
   else if(key === "plotInfo"){ plotInfo = (value && value.headers) ? clone(value) : null; piLegendCache = null; }
   else if(key === "mapPins") mapPins = clone(value) || {};
   else if(key === "reminders") reminders = (value && Array.isArray(value.rules)) ? clone(value) : { rules: [] };
+  else if(key === "trkdone") trkdone = (value && value.marks) ? clone(value) : { marks: {} };
 }
 /* Merge one document. For the site state, a plot moved on one device while being edited on another
    can end up in two flow stages; only copies the merge itself created are dropped (furthest stage kept). */
