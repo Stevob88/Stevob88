@@ -716,6 +716,7 @@
   .trk-summary .stage-head .chip{font-size:11.5px;}
   .trk-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;}
   .trk-bar .td-print{margin:0 0 0 auto;}
+  .trk-bar .td-print + .td-print{margin-left:0;}
   .trk-inc{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--ink-soft);cursor:pointer;margin:-2px 0 6px;user-select:none;}
   .trk-inc input{position:absolute;opacity:0;pointer-events:none;}
   .trk-inc span{width:34px;height:20px;border-radius:99px;background:#D5DCE3;position:relative;transition:background .15s;flex:none;}
@@ -1103,7 +1104,7 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 94 · 21 Dec";
+const BUILD = "build 95 · 21 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
@@ -3497,7 +3498,7 @@ function renderTrackers(){
     '<div class="dash-kpi"><b>' + d.all.length + '</b><span>' + (trkShowDone ? 'Plots incl. completed' : 'Plots in build') + '</span></div></div>';
   h += '<div class="trk-bar"><div class="td-seg"><button data-f="0"' + (trkOnlyOpen ? '' : ' class="on"') + '>All plots</button><button data-f="1"' + (trkOnlyOpen ? ' class="on"' : '') + '>Outstanding only</button></div>' +
        '<label class="trk-inc"><input type="checkbox" id="trk-inc"' + (trkShowDone ? ' checked' : '') + '><span></span>Include completed</label>' +
-       '<button class="td-print" id="trk-pdf">' + ICON.doc + ' PDF</button></div>';
+       '<button class="td-print" id="trk-xls">' + ICON.doc + ' Excel</button><button class="td-print" id="trk-pdf">' + ICON.doc + ' PDF</button></div>';
   h += '<div class="trk-legend"><span><i class="c-done"></i>done (date · DONE = filled in for past stages)</span><span><i class="c-open"></i>' + (d.isCO ? 'call off w/c' : 'outstanding') + '</span><span><i class="c-missed"></i>' +
        (d.isCO ? 'late' : 'missed — plot moved on') + '</span><span><i class="c-na"></i>– not at stage yet · before the app</span>' +
        '<span>Tap a cell to tick it</span></div>';
@@ -3537,6 +3538,7 @@ function renderTrackers(){
   };
   body.querySelectorAll(".trk-bar .td-seg button").forEach(b => b.onclick = () => { trkOnlyOpen = b.dataset.f === "1"; renderTrackers(); });
   document.getElementById("trk-pdf").onclick = () => trkPDF(d);
+  document.getElementById("trk-xls").onclick = () => trkExcel();
   body.querySelectorAll(".trk-p[data-plot]").forEach(el => el.onclick = () => { closeTrackers(); jumpToPlot(el.dataset.plot); });
   body.querySelectorAll("td[data-c]").forEach(td => td.onclick = () => trkTap(td.dataset.r, +td.dataset.c, d));
 }
@@ -3576,6 +3578,165 @@ function trkTap(no, ci, d){
     }
   }
   saveNow(); render(); renderTrackers();
+}
+
+/* ---- Excel export: one workbook, a sheet per tracker, plots in build only ----
+   Written as a real .xlsx (zip of XML) with no library, so it also works offline. */
+function trkDataFor(tab){
+  const keep = [trkTab, trkShowDone, trkOnlyOpen];
+  trkTab = tab; trkShowDone = false; trkOnlyOpen = false;
+  try{ return trkData(); } finally { [trkTab, trkShowDone, trkOnlyOpen] = keep; }
+}
+const XL = {
+  esc: v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ""),
+  col: n => { let s = ""; n++; while(n){ const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = (n - m - 1) / 26; } return s; },
+  serial: ms => { const d = new Date(ms); return (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899, 11, 30)) / 86400000; },
+  crcT: null,
+  crc(b){
+    if(!XL.crcT){ XL.crcT = new Uint32Array(256); for(let n = 0; n < 256; n++){ let c = n; for(let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; XL.crcT[n] = c >>> 0; } }
+    let c = 0xFFFFFFFF; for(let i = 0; i < b.length; i++) c = XL.crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0;
+  },
+  zip(files){                                         /* stored (no compression) zip */
+    const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+    const u16 = v => [v & 255, (v >>> 8) & 255], u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    files.forEach(f => {
+      const name = enc.encode(f.name), data = enc.encode(f.data), crc = XL.crc(data);
+      const common = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0)];
+      const head = new Uint8Array([...u32(0x04034b50), ...common]);
+      parts.push(head, name, data);
+      cen.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...common, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), name);
+      off += head.length + name.length + data.length;
+    });
+    const cenLen = cen.reduce((n, a) => n + a.length, 0);
+    const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cenLen), ...u32(off), ...u16(0)]);
+    return new Blob([...parts, ...cen, end], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+};
+/* style ids (see styles below) */
+const XS = { title: 1, head: 2, plot: 3, text: 4, done: 5, date: 6, open: 7, missed: 8, na: 9, sub: 10, group: 11 };
+function trkSheetXml(d, title, site){
+  const rows = [], merges = [];
+  const cell = (r, c, v, st) => {
+    const ref = XL.col(c) + r;
+    if(v === null || v === undefined || v === "") return '<c r="' + ref + '" s="' + st + '"/>';
+    if(typeof v === "number") return '<c r="' + ref + '" s="' + st + '"><v>' + v + '</v></c>';
+    return '<c r="' + ref + '" s="' + st + '" t="inlineStr"><is><t xml:space="preserve">' + XL.esc(v) + '</t></is></c>';
+  };
+  const lead = 3, n = d.cols.length;
+  rows.push('<row r="1" ht="24" customHeight="1">' + cell(1, 0, title, XS.title) + '</row>');
+  rows.push('<row r="2">' + cell(2, 0, site + " · " + new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
+    " · plots in build: " + d.all.length + " · " + d.done + " done, " + d.open + (d.isCO ? " to call off, " : " outstanding, ") + d.missed + (d.isCO ? " late" : " missed"), XS.sub) + '</row>');
+  rows.push('<row r="3">' + cell(3, 0, "DONE = filled in for stages passed before the app · dates = when ticked · n/a = doesn't apply · – = not at that stage yet", XS.sub) + '</row>');
+  /* group header row */
+  let g = '<row r="4" ht="18" customHeight="1">' + [0, 1, 2].map(c => cell(4, c, "", XS.group)).join("");
+  let start = 0;
+  d.cols.forEach((c, i) => {
+    const label = d.isCO ? c.group : c.stage;
+    const prev = i ? (d.isCO ? d.cols[i - 1].group : d.cols[i - 1].stage) : null;
+    g += cell(4, lead + i, label !== prev ? label : "", XS.group);
+    if(label !== prev){ if(i && i - 1 > start) merges.push(XL.col(lead + start) + "4:" + XL.col(lead + i - 1) + "4"); start = i; }
+  });
+  if(n - 1 > start) merges.push(XL.col(lead + start) + "4:" + XL.col(lead + n - 1) + "4");
+  rows.push(g + '</row>');
+  rows.push('<row r="5" ht="48" customHeight="1">' + cell(5, 0, "Plot", XS.head) + cell(5, 1, "House type", XS.head) + cell(5, 2, "Stage", XS.head) +
+    d.cols.map((c, i) => {
+      const doneN = d.all.filter(r => r.cells[i].st === "done").length, tot = d.all.filter(r => !["na", "x", "pre"].includes(r.cells[i].st)).length;
+      return cell(5, lead + i, c.label + "\n" + doneN + "/" + tot, XS.head);
+    }).join("") + '</row>');
+  d.rows.forEach((r, ri) => {
+    const R = 6 + ri;
+    let x = '<row r="' + R + '">' + cell(R, 0, isNaN(+r.no) ? r.no : +r.no, XS.plot) + cell(R, 1, houseType(r.pi.name) || "", XS.text) + cell(R, 2, r.pi.stageNo ? "S" + r.pi.stageNo : "", XS.text);
+    r.cells.forEach((c, ci) => {
+      let v = "", st = XS.na;
+      if(c.st === "done"){ if(c.bf || !c.date){ v = "DONE"; st = XS.done; } else { v = XL.serial(c.date); st = XS.date; } }
+      else if(c.st === "open"){ v = c.wc ? "w/c " + fmtWc(c.wc) : "to do"; st = XS.open; }
+      else if(c.st === "missed"){ v = c.wc ? "w/c " + fmtWc(c.wc) : "missed"; st = XS.missed; }
+      else if(c.st === "x") v = "n/a";
+      else v = "–";
+      x += cell(R, lead + ci, v, st);
+    });
+    rows.push(x + '</row>');
+  });
+  const cols = '<cols><col min="1" max="1" width="8" customWidth="1"/><col min="2" max="2" width="18" customWidth="1"/><col min="3" max="3" width="7" customWidth="1"/>' +
+    '<col min="4" max="' + (lead + n) + '" width="13" customWidth="1"/></cols>';
+  const last = XL.col(lead + n - 1) + (5 + d.rows.length);
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:' + last + '"/>' +
+    '<sheetViews><sheetView workbookViewId="0" zoomScale="90"><pane xSplit="3" ySplit="5" topLeftCell="D6" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>' +
+    cols + '<sheetData>' + rows.join("") + '</sheetData>' +
+    '<autoFilter ref="A5:' + last + '"/>' +
+    (merges.length ? '<mergeCells count="' + merges.length + '">' + merges.map(m => '<mergeCell ref="' + m + '"/>').join("") + '</mergeCells>' : '') +
+    '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>' +
+    '<pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
+    '<headerFooter><oddFooter>&amp;L' + XL.esc(title) + '&amp;RPage &amp;P of &amp;N</oddFooter></headerFooter>' +
+    '</worksheet>';
+}
+function trkExcel(){
+  try{
+    const site = (plotInfo && plotInfo.site) || (bfP() && bfP().site && bfP().site.name) || "Site";
+    const sheets = [["calloff", "Call-offs", "Material call-off tracker"], ["partl", "Part L", "Part L tracker"], ["fire", "Fire", "Fire photo tracker"]]
+      .map(([tab, name, title]) => ({ name, xml: trkSheetXml(trkDataFor(tab), title, site) }));
+    const border = '<left style="thin"><color rgb="FFD0D7DE"/></left><right style="thin"><color rgb="FFD0D7DE"/></right><top style="thin"><color rgb="FFD0D7DE"/></top><bottom style="thin"><color rgb="FFD0D7DE"/></bottom><diagonal/>';
+    const fill = rgb => '<fill><patternFill patternType="solid"><fgColor rgb="FF' + rgb + '"/><bgColor indexed="64"/></patternFill></fill>';
+    const font = (b, sz, rgb) => '<font>' + (b ? '<b/>' : '') + '<sz val="' + sz + '"/><color rgb="FF' + rgb + '"/><name val="Calibri"/><family val="2"/></font>';
+    const xf = (font, fill, border, opts) => '<xf numFmtId="' + ((opts && opts.num) || 0) + '" fontId="' + font + '" fillId="' + fill + '" borderId="' + border + '" xfId="0"' +
+      (font ? ' applyFont="1"' : '') + (fill ? ' applyFill="1"' : '') + (border ? ' applyBorder="1"' : '') + (opts && opts.num ? ' applyNumberFormat="1"' : '') +
+      (opts && opts.al ? ' applyAlignment="1"><alignment ' + opts.al + '/></xf>' : '/>');
+    const center = 'horizontal="center" vertical="center"';
+    const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<numFmts count="1"><numFmt numFmtId="164" formatCode="d mmm yy"/></numFmts>' +
+      '<fonts count="9">' + font(0, 11, "1E272E") + font(1, 11, "1E272E") + font(1, 16, "1E272E") + font(0, 10, "5E6A75") +
+        font(1, 11, "00807C") + font(1, 11, "B4781A") + font(1, 11, "D23C4E") + font(0, 11, "AAB2BA") + font(1, 10, "5E6A75") + '</fonts>' +
+      '<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+        fill("DDF7F6") + fill("FDF1DC") + fill("FDE6E9") + fill("FFF6CC") + '</fills>' +
+      '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>' + border + '</border></borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="12">' +
+        xf(0, 0, 0) +                                                     /* 0 default */
+        xf(2, 0, 0) +                                                     /* 1 title */
+        xf(1, 5, 1, { al: center + ' wrapText="1"' }) +                   /* 2 header */
+        xf(1, 0, 1, { al: 'horizontal="left" vertical="center"' }) +      /* 3 plot */
+        xf(0, 0, 1, { al: 'vertical="center"' }) +                        /* 4 text */
+        xf(4, 2, 1, { al: center }) +                                     /* 5 DONE */
+        xf(4, 2, 1, { al: center, num: 164 }) +                           /* 6 done date */
+        xf(5, 3, 1, { al: center }) +                                     /* 7 open */
+        xf(6, 4, 1, { al: center }) +                                     /* 8 missed */
+        xf(7, 0, 1, { al: center }) +                                     /* 9 n/a, – */
+        xf(3, 0, 0) +                                                     /* 10 subtitle */
+        xf(8, 5, 1, { al: 'horizontal="left" vertical="center"' }) +      /* 11 group header */
+      '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+    const files = [
+      { name: "[Content_Types].xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") + '</Types>' },
+      { name: "_rels/.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+      { name: "xl/workbook.xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<bookViews><workbookView activeTab="' + Math.max(0, ["calloff", "partl", "fire"].indexOf(trkTab)) + '"/></bookViews><sheets>' +
+        sheets.map((sh, i) => '<sheet name="' + sh.name + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") + '</sheets></workbook>' },
+      { name: "xl/_rels/workbook.xml.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        sheets.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") +
+        '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+      { name: "xl/styles.xml", data: styles }
+    ].concat(sheets.map((sh, i) => ({ name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: sh.xml })));
+    const blob = XL.zip(files);
+    const d = new Date(), name = "Site-trackers-" + d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") + ".xlsx";
+    try{
+      const file = new File([blob], name, { type: blob.type });
+      if(navigator.canShare && navigator.canShare({ files: [file] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)){
+        navigator.share({ files: [file], title: "Site trackers" }).catch(() => {});
+        return;
+      }
+    }catch(e){}
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    showToast("Excel saved — plots in build only");
+  }catch(e){ console.warn(e); showToast("Couldn't make the Excel file"); }
 }
 
 /* A3 landscape PDF of the current tracker */
