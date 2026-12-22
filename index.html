@@ -1106,7 +1106,7 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 97 · 22 Dec";
+const BUILD = "build 98 · 22 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
@@ -3399,7 +3399,8 @@ function remPreviewBox(){
 /* ---- weekly tracker emails (sent by the server each morning, Excel attached, plots in build) ---- */
 const REP_DEFS = [
   { id: "calloff",   title: "Call-off tracker",       what: "Call-offs", day: 5 },
-  { id: "partlfire", title: "Part L & fire trackers", what: "Part L + Fire", day: 1 }
+  { id: "partlfire", title: "Part L & fire trackers", what: "Part L + Fire", day: 1 },
+  { id: "weekly",    title: "Weekly build position",  what: "Every plot's stage and tasks", day: 1, file: "PDF" }
 ];
 const REP_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 let repEdit = null;
@@ -3417,7 +3418,7 @@ function renderReportCards(){
     if(repEdit && repEdit.id === def.id){
       const f = document.createElement("div");
       f.className = "rem-form";
-      f.innerHTML = '<div class="rem-sum">' + dashEsc(def.title) + ' — plots in build, Excel attached</div>' +
+      f.innerHTML = '<div class="rem-sum">' + dashEsc(def.title) + ' — plots in build, ' + (def.file || "Excel") + ' attached</div>' +
         '<label>Send every<select data-k="day">' + REP_DAYS.map((d, i) => '<option value="' + i + '"' + (i === repEdit.day ? ' selected' : '') + '>' + d + '</option>').join("") + '</select></label>' +
         '<label>Email to (comma between addresses)<input data-k="to" type="email" multiple autocomplete="email" value="' + dashEsc(repEdit.to.join(", ")) + '"></label>' +
         '<div class="rem-actions"><button class="rem-btn" data-a="cancel">Cancel</button><button class="rem-btn" data-a="now">Send now</button><button class="rem-btn pri" data-a="save">Save</button></div>';
@@ -3444,7 +3445,7 @@ function renderReportCards(){
     }
     const card = document.createElement("div");
     card.className = "rem-card" + (c.on === false ? " off" : "");
-    card.innerHTML = '<div class="rem-main"><b>' + dashEsc(def.title) + '</b><span>Every ' + REP_DAYS[c.day] + ' morning · ' + dashEsc(def.what) + ' · Excel attached · plots in build</span>' +
+    card.innerHTML = '<div class="rem-main"><b>' + dashEsc(def.title) + '</b><span>Every ' + REP_DAYS[c.day] + ' morning · ' + dashEsc(def.what) + ' · ' + (def.file || "Excel") + ' attached · plots in build</span>' +
       '<small>→ ' + dashEsc(to || "no email set") + '</small></div>' +
       '<label class="rem-sw"><input type="checkbox"' + (c.on === false ? '' : ' checked') + '><i></i></label>';
     card.querySelector("input").onchange = e => {
