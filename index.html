@@ -764,7 +764,7 @@
   .rem-sw input:checked + i::after{transform:translateX(18px);}
   .rem-form{background:#fff;border:1.5px solid #B5D8F5;border-radius:18px;padding:14px;margin-bottom:10px;}
   .rem-form label{display:block;font-size:12px;font-weight:700;color:var(--ink-soft);margin-bottom:10px;}
-  .rem-form label[hidden]{display:none;}
+  .rem-form label[hidden], .rem-form .rem-row[hidden]{display:none;}
   .rem-form input, .rem-form select{display:block;width:100%;margin-top:4px;border:1.5px solid var(--line);border-radius:12px;background:#fff;font:inherit;font-size:16px;font-weight:600;color:var(--ink);padding:9px 11px;}
   .rem-row{display:flex;gap:8px;}
   .rem-row label{flex:1;min-width:0;}
@@ -1106,7 +1106,7 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 96 · 21 Dec";
+const BUILD = "build 97 · 22 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
@@ -1645,6 +1645,7 @@ function isCML(name){ return (name || "").trim().toLowerCase() === "cml"; }
 
 function completePlot(stage, plot){
   completed.push({ name: plot.name, at: nowMs(), plot: JSON.parse(JSON.stringify(plot)) });
+  remFlagEvents();
   stage.plots = stage.plots.filter(p => p.id !== plot.id);
 }
 /* Keep a stage's plots in plot-number order (Plot 106, 107 … 131); names without a number go last */
@@ -3199,6 +3200,25 @@ function plotTotal(name){
 let remOpen = false, remEdit = null, remPreview = null;
 const REM_STAGES = { 1: "Start founds", 2: "Starts supers", 3: "Finish supers", 4: "Finish roof", 5: "Finish 1st fix", 6: "Finish plaster", 7: "Finish sec finish", 8: "Finish paint", 9: "Completed" };
 function remRules(){ if(!reminders || !Array.isArray(reminders.rules)) reminders = { rules: [] }; return reminders.rules; }
+/* "after a claim" rules: which plots are past the stage now, and which are sitting in it (next to trigger) */
+function remDoneNow(r){
+  const at = {}, num = name => (String(name).match(/^\s*plot\s+(\S+)/i) || [])[1];
+  state.forEach(s => (s.plots || []).forEach(p => { const no = num(p.name); if(no && !s.basic && s.progNo) at[no] = s.progNo; }));
+  (completed || []).forEach(c => { const no = num(c && c.name); if(no) at[no] = 10; });
+  const want = no => r.plots === "all" || !Array.isArray(r.plots) || r.plots.map(String).includes(String(no));
+  const sortNo = a => a.sort((x, y) => (parseInt(x) - parseInt(y)) || x.localeCompare(y));
+  return { past: sortNo(Object.keys(at).filter(no => at[no] > +r.stage)),
+           inStage: sortNo(Object.keys(at).filter(no => at[no] === +r.stage && want(no))) };
+}
+/* after a plot moves on, ask the server to send any "after a claim" emails once the move has synced */
+let remEventsDue = false;
+function remFlagEvents(){ if(remRules().some(r => r.kind === "done" && r.on !== false)) remEventsDue = true; }
+function remRunEvents(){
+  if(!remEventsDue || !syncReady || dirtyKeys().length) return;
+  remEventsDue = false;
+  remCall({ action: "events" }).then(d => { if(d && d.lines) showToast("Reminder emailed: " + d.lines + (d.lines === 1 ? " task" : " tasks")); })
+    .catch(e => { console.warn("reminder events", e); remEventsDue = true; });
+}
 /* job names from the BuildFlow programme, most used first */
 function remJobNames(){
   const prog = bfP(), c = {};
@@ -3206,6 +3226,10 @@ function remJobNames(){
   return Object.keys(c).sort((a, b) => a.localeCompare(b));
 }
 function remDescribe(r){
+  if(r.kind === "done"){
+    const plots = r.plots === "all" || !Array.isArray(r.plots) ? "any plot" : r.plots.length === 1 ? "plot " + r.plots[0] : "one of " + r.plots.length + " plots";
+    return { title: (r.task || "Task") + " · after S" + r.stage + " claim", line: "Email when " + plots + " moves past S" + r.stage + " · " + REM_STAGES[r.stage], to: (r.to || []).join(", ") };
+  }
   const d = +r.days || 0, unit = r.dayType === "cal" ? (d === 1 ? "day" : "days") : (d === 1 ? "working day" : "working days");
   const target = r.kind === "claim" ? "the claim date" : r.anchor === "finish" ? "it finishes" : "it starts";
   const when = r.when === "on" ? "on the day " + target.replace("it starts", "it starts").replace(/^it /, "it ") : d + " " + unit + " " + r.when + " " + target;
@@ -3230,7 +3254,7 @@ function renderReminderSection(){
   const body = document.createElement("div");
   body.className = "stage-body";
 
-  if(!rules.length && !remEdit) body.appendChild(emptyNote("Get an email before or after a job or stage claim — e.g. “Flooring is due to start tomorrow on Plot 132”. Reminders go out about 5:45 each morning, using the latest BuildFlow programme."));
+  if(!rules.length && !remEdit) body.appendChild(emptyNote("Get an email before or after a job or stage claim — e.g. “Flooring is due to start tomorrow on Plot 132” — or a to-do once a plot moves past a stage, e.g. “Call off appliances”. Reminders go out about 5:45 each morning, using the latest BuildFlow programme."));
 
   rules.forEach(r => {
     if(remEdit && remEdit.id === r.id) return;
@@ -3276,11 +3300,14 @@ function remEditor(){
   f.className = "rem-form";
   const opt = (v, t, cur) => '<option value="' + dashEsc(v) + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + dashEsc(t) + '</option>';
   f.innerHTML =
-    '<div class="rem-seg"><button data-k="job"' + (r.kind === "job" ? ' class="on"' : '') + '>A job</button><button data-k="claim"' + (r.kind === "claim" ? ' class="on"' : '') + '>A stage claim</button></div>' +
-    (r.kind === "job"
+    '<div class="rem-seg"><button data-k="job"' + (r.kind === "job" ? ' class="on"' : '') + '>A job</button><button data-k="claim"' + (r.kind === "claim" ? ' class="on"' : '') + '>A stage claim</button><button data-k="done"' + (r.kind === "done" ? ' class="on"' : '') + '>After a claim</button></div>' +
+    (r.kind === "done"
+      ? '<label>Once a plot has moved past<select id="rem-stage">' + [1,2,3,4,5,6,7,8].map(n => opt(n, "S" + n + " · " + REM_STAGES[n], r.stage)).join("") + '</select></label>' +
+        '<label>Remind me to<input id="rem-task" maxlength="120" placeholder="e.g. Call off appliances" value="' + dashEsc(r.task || "") + '"></label>'
+      : (r.kind === "job"
       ? '<label>Job<input list="rem-jobs" id="rem-job" placeholder="e.g. Flooring" value="' + dashEsc(r.job || "") + '"><datalist id="rem-jobs">' + jobs.map(j => '<option value="' + dashEsc(j) + '">').join("") + '</datalist></label>'
-      : '<label>Stage<select id="rem-stage">' + [1,2,3,4,5,6,7,8,9].map(n => opt(n, "S" + n + " · " + REM_STAGES[n], r.stage)).join("") + '</select></label>') +
-    '<div class="rem-row"><label>Remind me<select id="rem-when">' + opt("before", "Before", r.when) + opt("on", "On the day", r.when) + opt("after", "After", r.when) + '</select></label>' +
+      : '<label>Stage<select id="rem-stage">' + [1,2,3,4,5,6,7,8,9].map(n => opt(n, "S" + n + " · " + REM_STAGES[n], r.stage)).join("") + '</select></label>')) +
+    '<div class="rem-row"' + (r.kind === "done" ? ' hidden' : '') + '><label>Remind me<select id="rem-when">' + opt("before", "Before", r.when) + opt("on", "On the day", r.when) + opt("after", "After", r.when) + '</select></label>' +
     '<label class="rem-days"' + (r.when === "on" ? ' hidden' : '') + '>Days<input type="number" id="rem-n" min="1" max="30" inputmode="numeric" value="' + (r.days || 1) + '"></label>' +
     '<label' + (r.when === "on" ? ' hidden' : '') + '>Count<select id="rem-dt">' + opt("work", "Working days", r.dayType) + opt("cal", "Calendar days", r.dayType) + '</select></label></div>' +
     (r.kind === "job" ? '<label>The job\'s<select id="rem-anchor">' + opt("start", "Start", r.anchor) + opt("finish", "Finish", r.anchor) + '</select></label>' : '') +
@@ -3292,6 +3319,7 @@ function remEditor(){
   /* read the form back into remEdit */
   const read = () => {
     if(r.kind === "job") r.job = f.querySelector("#rem-job").value.trim(); else r.stage = +f.querySelector("#rem-stage").value;
+    if(r.kind === "done"){ r.task = f.querySelector("#rem-task").value.trim(); if(r.stage > 8) r.stage = 8; }
     r.when = f.querySelector("#rem-when").value;
     r.days = Math.max(1, Math.min(30, parseInt(f.querySelector("#rem-n").value, 10) || 1));
     r.dayType = f.querySelector("#rem-dt").value;
@@ -3305,14 +3333,16 @@ function remEditor(){
     }
     r.to = f.querySelector("#rem-to").value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
     const d = remDescribe(r);
-    f.querySelector("#rem-sum").textContent = (r.kind === "job" && !r.job ? "Pick a job" : d.line);
-    f.querySelector(".rem-days").hidden = r.when === "on";
-    f.querySelector("#rem-dt").parentNode.hidden = r.when === "on";
+    f.querySelector("#rem-sum").textContent = (r.kind === "job" && !r.job ? "Pick a job" : r.kind === "done" && !r.task ? "Type what to be reminded to do" : d.line);
+    if(r.kind !== "done"){
+      f.querySelector(".rem-days").hidden = r.when === "on";
+      f.querySelector("#rem-dt").parentNode.hidden = r.when === "on";
+    }
   };
   f.querySelectorAll(".rem-seg button").forEach(b => b.onclick = () => { read(); r.kind = b.dataset.k; remPreview = null; render(); });
   f.querySelectorAll("input,select").forEach(i => { i.oninput = read; i.onchange = read; });
   f.querySelector('[data-a="cancel"]').onclick = () => { remEdit = null; remPreview = null; render(); };
-  f.querySelector('[data-a="prev"]').onclick = () => { read(); remUpcoming(r, f); };
+  f.querySelector('[data-a="prev"]').onclick = () => { read(); if(r.kind === "done"){ remPreview = { forEdit: true, done: remDoneNow(r) }; render(); } else remUpcoming(r, f); };
   const del = f.querySelector('[data-a="del"]');
   if(del) del.onclick = () => {
     if(!confirm("Delete this reminder?")) return;
@@ -3321,8 +3351,15 @@ function remEditor(){
   f.querySelector('[data-a="save"]').onclick = () => {
     read();
     if(r.kind === "job" && !r.job){ showToast("Pick a job"); return; }
+    if(r.kind === "done" && !r.task){ showToast("Type what to be reminded to do"); return; }
     if(!r.to.length || r.to.some(e => !/^\S+@\S+\.\S+$/.test(e))){ showToast("Check the email address"); return; }
     const clean = Object.assign({}, r); delete clean.isNew;
+    if(clean.kind === "done"){
+      /* plots already past the stage when the rule is made (or its stage changed) don't get an email */
+      const old = remRules().find(x => x.id === r.id);
+      if(!old || old.kind !== "done" || +old.stage !== +clean.stage || !Array.isArray(old.base)){ clean.base = remDoneNow(clean).past; clean.since = Date.now(); }
+      else { clean.base = old.base; clean.since = old.since; }
+    }
     const rules = remRules(), i = rules.findIndex(x => x.id === r.id);
     if(i >= 0) rules[i] = clean; else rules.push(clean);
     remEdit = null; remPreview = null; saveNow(); render();
@@ -3346,6 +3383,12 @@ async function remUpcoming(rule, host){
 function remPreviewBox(){
   const box = document.createElement("div");
   box.className = "rem-prev";
+  if(remPreview.done){
+    const q = remPreview.done.inStage;
+    box.innerHTML = '<div class="rem-prev-h">What happens</div><div class="rem-prev-d"><p>An email goes out as soon as a plot is moved on past this stage (or at the 5:45 run if it was moved offline). Each plot is emailed once. Plots already past it now won\'t be emailed.</p>' +
+      '<p>' + (q.length ? 'In this stage now (next to trigger): <b>Plot ' + q.map(dashEsc).join(", ") + '</b>' : 'No plots are in this stage right now.') + '</p></div>';
+    return box;
+  }
   const days = (remPreview.days || []).filter(d => d.lines.length);
   box.innerHTML = '<div class="rem-prev-h">Next 14 days</div>' + (days.length ? days.map(d =>
     '<div class="rem-prev-d"><b>' + dashEsc(progDayLabel(d.date, { weekday: "short", day: "numeric", month: "short" })) + '</b>' +
@@ -4435,6 +4478,7 @@ function movePlotToNextStage(stage, plot){
   sortPlots(next.plots);
 
   next.open = true;          /* reveal the destination so the move is visible */
+  remFlagEvents();
   save(); render();
   showToast('"' + plot.name + '" moved to ' + next.name);
 }
@@ -7505,6 +7549,7 @@ async function syncPush(){
     saveSyncMeta();
     lastSyncAt = Date.now();
     setSyncStatus(dirtyKeys().length ? "pending" : "ok");
+    remRunEvents();
   }catch(e){
     console.warn("sync push", e);
     setSyncStatus(navigator.onLine === false ? "offline" : "error");
