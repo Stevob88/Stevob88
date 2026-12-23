@@ -1106,7 +1106,7 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 98 · 22 Dec";
+const BUILD = "build 99 · 23 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
@@ -1507,6 +1507,15 @@ function migrate(stages){
     }
   }catch(e){}
 
+  /* one-time: hide the apartment headers (kept in the data for the fire tracker) */
+  try{
+    if(!localStorage.getItem("siteProgress.aptHidden.v1")){
+      stages.forEach(s2 => { if(/^apartment (fire photo|communal)$/i.test((s2.name || "").trim())) s2.hidden = true; });
+      localStorage.setItem("siteProgress.aptHidden.v1", "1");
+      localStorage.setItem(STORE_KEY, JSON.stringify(stages));
+    }
+  }catch(e){}
+
   /* one-time: 1st Fix order — Party Wall, Windows, then new Stairs, all before Joiner 1st Fix.
      Existing plots are reordered in place; ticks, dates and notes are kept. */
   try{
@@ -1730,7 +1739,7 @@ function dueChip(task){
 /* Every outstanding promise across the whole site, soonest first */
 function outstandingDue(){
   const out = [];
-  state.forEach(stage => stage.plots.forEach(plot => plot.tasks.forEach(task => {
+  shownStages().forEach(stage => stage.plots.forEach(plot => plot.tasks.forEach(task => {
     if(task.due && !task.done) out.push({ stage, plot, task });
   })));
   out.sort((a, b) => a.task.due < b.task.due ? -1 : a.task.due > b.task.due ? 1 : 0);
@@ -2557,9 +2566,11 @@ function plotCounts(plot){
   plot.tasks.forEach(t => { if(t.done) done++; });
   return { done, total: plot.tasks.length };
 }
+/* stages switched off by the site manager stay in the data (trackers still read them) but are not listed or counted */
+function shownStages(){ return state.filter(s => !s.hidden); }
 function overallCounts(){
   let done = 0, total = 0;
-  state.forEach(s => {
+  shownStages().forEach(s => {
     if(s.list) return;                 /* General to-dos stay out of build progress */
     const c = stageCounts(s);
     done += c.done; total += c.total;
@@ -2925,7 +2936,7 @@ function setTodo(t, on){
 }
 function myTodos(){
   const out = [];
-  state.forEach(stage => stage.plots.forEach(plot => plot.tasks.forEach(task => {
+  shownStages().forEach(stage => stage.plots.forEach(plot => plot.tasks.forEach(task => {
     if(!task.done && isTodo(task)) out.push({ stage, plot, task, at: task.todo[myId()] });
   })));
   out.sort((a, b) => (a.task.due || "9999") < (b.task.due || "9999") ? -1 : (a.task.due || "9999") > (b.task.due || "9999") ? 1 : a.at - b.at);
@@ -3140,7 +3151,7 @@ function render(){
   app.appendChild(renderCallOffSection());
   app.appendChild(renderPlotInfoSection());
   app.appendChild(renderReminderSection());
-  state.forEach(stage => app.appendChild(renderStage(stage)));
+  shownStages().forEach(stage => app.appendChild(renderStage(stage)));
 
   const addStage = document.createElement("button");
   addStage.className = "add-btn";
@@ -4837,7 +4848,7 @@ function exportPDF(){
       if(y < pageH - marginBottom) barRow(x, k, "", fs[k].done, fs[k].total, maxF, lft ? lft + " left" : "All done", [0,161,157], lft > 0); });
   }
 
-  state.forEach(stage => {
+  shownStages().forEach(stage => {
     if(stage.list) return;
     const onlyTicked = stage.progNo === 1;
     const active = onlyTicked ? stage.plots.filter(p => plotCounts(p).done > 0) : stage.plots.slice();
@@ -5087,7 +5098,7 @@ function exportEvidencePDF(){
   /* gather: per stage, its evidence columns and plots with something outstanding */
   const groups = [];
   let items = 0, plotsN = 0;
-  state.forEach(stage => {
+  shownStages().forEach(stage => {
     if(stage.list) return;
     const cols = ((stage.preset && stage.preset.length) ? stage.preset : (stage.plots[0] ? stage.plots[0].tasks.map(t => t.name) : []))
       .filter(isEvidenceTask);
@@ -5251,7 +5262,7 @@ function exportCommentsPDF(){
 
   const groups = [];
   let count = 0;
-  state.forEach(stage => {
+  shownStages().forEach(stage => {
     const rows = [];
     stage.plots.forEach(p => p.tasks.forEach(t => {
       /* General (list) headers: every task is an action item, note or not */
@@ -5545,7 +5556,7 @@ function dashTaskRows(rows){
 
 function collectTasks(match, labelOf){
   const map = new Map();
-  state.forEach(stage => {
+  shownStages().forEach(stage => {
     if(stage.list) return;
     stage.plots.forEach(p => p.tasks.forEach(t => {
       if(!match(stage, t.name)) return;
@@ -6097,7 +6108,7 @@ function plotProgLate(plot){
 function progTodos(){
   const out = [], id = myId();
   if(!progIndex()) return out;
-  state.forEach(stage => stage.plots.forEach(plot => plot.tasks.forEach(task => {
+  shownStages().forEach(stage => stage.plots.forEach(plot => plot.tasks.forEach(task => {
     if(task.done || isTodo(task)) return;
     const pf = progFor(plot.name, task.name);
     if(progTaskState(pf) !== "late") return;
@@ -6626,7 +6637,7 @@ function mapInfo(no){
   if(p){ try{ info.late = plotProgLate(p); }catch(e){} }
   const prog = bfP();
   if(prog){ const t = todayStr(); prog.acts.forEach(a => { if(a.p === String(no) && a.st !== "complete" && a.s <= t && a.e >= t) info.today.push(a); }); }
-  state.forEach(st => st.plots.forEach(x => { if(x.name === name) x.tasks.forEach(tk => { if(!tk.done && /part l|fire photo/i.test(tk.name)) info.partl++; }); }));
+  shownStages().forEach(st => st.plots.forEach(x => { if(x.name === name) x.tasks.forEach(tk => { if(!tk.done && /part l|fire photo/i.test(tk.name)) info.partl++; }); }));
   return info;
 }
 function mapMarkerHTML(view, i){
