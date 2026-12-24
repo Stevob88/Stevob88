@@ -1106,7 +1106,7 @@
 "use strict";
 
 /* Build tag — shown at the bottom of the app so you can confirm you're on the latest version */
-const BUILD = "build 99 · 23 Dec";
+const BUILD = "build 100 · 24 Dec";
 
 /* ============================================================
    Icons (inline SVG strings)
@@ -1503,15 +1503,6 @@ function migrate(stages){
         });
       }
       localStorage.setItem("siteProgress.apartments.v1", "1");
-      localStorage.setItem(STORE_KEY, JSON.stringify(stages));
-    }
-  }catch(e){}
-
-  /* one-time: hide the apartment headers (kept in the data for the fire tracker) */
-  try{
-    if(!localStorage.getItem("siteProgress.aptHidden.v1")){
-      stages.forEach(s2 => { if(/^apartment (fire photo|communal)$/i.test((s2.name || "").trim())) s2.hidden = true; });
-      localStorage.setItem("siteProgress.aptHidden.v1", "1");
       localStorage.setItem(STORE_KEY, JSON.stringify(stages));
     }
   }catch(e){}
@@ -2567,7 +2558,9 @@ function plotCounts(plot){
   return { done, total: plot.tasks.length };
 }
 /* stages switched off by the site manager stay in the data (trackers still read them) but are not listed or counted */
-function shownStages(){ return state.filter(s => !s.hidden); }
+/* matched by name, not by a flag in the data: normalize() and syncing with older builds would strip a flag */
+const HIDDEN_STAGES = /^\s*apartment (fire photo|communal)\s*$/i;
+function shownStages(){ return state.filter(s => !HIDDEN_STAGES.test(s.name || "")); }
 function overallCounts(){
   let done = 0, total = 0;
   shownStages().forEach(s => {
